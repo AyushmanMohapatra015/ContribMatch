@@ -19,7 +19,7 @@ def main():
         result = asyncio.run(run_agent(get_chat_model(), tools, args.prompt))
         print(result.model_dump_json(indent=2))
     except (ImportError, ValueError):
-        parser.exit(1, 'Install the agent extra and configure LLM_PROVIDER, LLM_MODEL and API key locally.\n')
+        parser.exit(1, 'Install the selected provider extra (agent or nebius), then configure LLM_PROVIDER, LLM_MODEL and its API key locally.\n')
 
 
 if __name__ == '__main__':
