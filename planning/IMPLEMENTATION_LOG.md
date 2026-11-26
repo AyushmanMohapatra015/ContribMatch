@@ -132,3 +132,5 @@ Five-call budget, deadline, safe partial fallback, and observed citation list ar
 implemented. Memory is deferred and final prose is not schema-constrained;
 provider structured-output and tool-calling gate remains explicitly pending.
 CI installs agent extras so graph tests cannot silently skip there.
+
+T10 diagnostic fix: partial results now expose safe failure_codes for timeout, provider quota/auth/model/request failures, tool errors and unobserved citations. No raw exception details are returned. 46 tests pass. Actual user failure remains undiagnosed until the new output is supplied.

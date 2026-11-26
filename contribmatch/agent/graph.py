@@ -5,7 +5,7 @@ import operator
 import re
 from typing import Annotated, TypedDict
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from contribmatch.agent.prompts import SYSTEM
 
@@ -15,12 +15,31 @@ class AgentResult(BaseModel):
     citations: list[str]
     tool_calls: int
     agent_status: str
+    failure_codes: list[str] = Field(default_factory=list)
 
 
 class State(TypedDict):
     messages: Annotated[list, operator.add]
     calls: int
     partial: bool
+    errors: list[str]
+
+
+def failure_code(exc):
+    """Classify locally; never return exception text containing request details."""
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    if isinstance(exc, TimeoutError) or 'timeout' in name or 'deadline' in text:
+        return 'timeout'
+    if '429' in text or 'resource_exhausted' in text or 'ratelimit' in name:
+        return 'provider_rate_limit'
+    if any(word in text for word in ('401', '403', 'api_key_invalid', 'permission_denied')):
+        return 'provider_auth_or_permission'
+    if '404' in text or 'not_found' in text:
+        return 'provider_model_not_found'
+    if '400' in text or 'invalid_argument' in text:
+        return 'provider_invalid_request'
+    return 'agent_execution_failed'
 
 
 def build_graph(model, tools):
@@ -36,10 +55,12 @@ def build_graph(model, tools):
 
     async def tool_node(state):
         messages, calls, partial = [], state['calls'], state['partial']
+        errors = list(state['errors'])
         for call in state['messages'][-1].tool_calls:
             if calls >= 5:
                 value = {'error': 'Tool budget exhausted'}
                 partial = True
+                errors.append('tool_budget_exhausted')
             else:
                 calls += 1
                 try:
@@ -49,8 +70,9 @@ def build_graph(model, tools):
                     # No raw provider, SQL, credential, or filesystem details in output.
                     value = {'error': 'Tool unavailable, invalid arguments, or record not found'}
                     partial = True
+                    errors.append('tool_failed')
             messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id']))
-        return {'messages': messages, 'calls': calls, 'partial': partial}
+        return {'messages': messages, 'calls': calls, 'partial': partial, 'errors': errors}
 
     def route(state):
         return 'tools' if getattr(state['messages'][-1], 'tool_calls', []) else END
@@ -69,15 +91,15 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
 
     if not prompt.strip() or len(prompt) > 4000:
         raise ValueError('Prompt must contain 1 to 4000 characters')
-    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False}
+    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False, 'errors': []}
     latest = state
     try:
         async with asyncio.timeout(timeout):
             async for snapshot in build_graph(model, tools).astream(state, stream_mode='values',
                                                                  config={'recursion_limit': 15}):
                 latest = snapshot
-    except Exception:
-        latest = dict(latest, partial=True)
+    except Exception as exc:
+        latest = dict(latest, partial=True, errors=[*latest['errors'], failure_code(exc)])
     evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
     observed = sorted(set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
     last = latest['messages'][-1]
@@ -87,9 +109,12 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
     if not content:
         content = 'Agent could not finish. Available tool evidence: ' + (evidence or 'none')
         latest['partial'] = True
+        latest['errors'].append('no_final_answer')
     # Flag invented links; this is a citation-origin check, not entailment proof.
     claimed = set(re.findall(r'https://github\.com/[^\s"<>\)]+', content))
     if claimed - set(observed):
         latest['partial'] = True
+        latest['errors'].append('unobserved_citation')
     return AgentResult(answer=content, citations=observed, tool_calls=latest['calls'],
-                       agent_status='partial' if latest['partial'] else 'complete')
+                       agent_status='partial' if latest['partial'] else 'complete',
+                       failure_codes=sorted(set(latest['errors'])))

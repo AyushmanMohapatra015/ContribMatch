@@ -119,6 +119,7 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         result = await run_agent(Broken(),[],'Find issues')
         self.assertEqual(result.agent_status,'partial')
         self.assertNotIn('secret credential',result.answer)
+        self.assertIn('agent_execution_failed', result.failure_codes)
 
     async def test_timeout(self):
         import asyncio
@@ -131,4 +132,12 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
             async def ainvoke(self, messages):
                 await asyncio.sleep(1)
 
-        self.assertEqual((await run_agent(Slow(),[],'Find issues',timeout=.01)).agent_status,'partial')
+        result = await run_agent(Slow(),[],'Find issues',timeout=.01)
+        self.assertEqual(result.agent_status,'partial')
+        self.assertIn('timeout', result.failure_codes)
+
+    async def test_provider_diagnostics_do_not_leak_exception(self):
+        from contribmatch.agent.graph import failure_code
+        self.assertEqual(failure_code(RuntimeError('429 RESOURCE_EXHAUSTED secret-key')), 'provider_rate_limit')
+        self.assertEqual(failure_code(RuntimeError('403 PERMISSION_DENIED secret-key')), 'provider_auth_or_permission')
+        self.assertEqual(failure_code(RuntimeError('404 NOT_FOUND secret-key')), 'provider_model_not_found')
