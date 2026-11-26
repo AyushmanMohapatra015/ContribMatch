@@ -85,3 +85,15 @@ Issue transfers are rejected pending reconciliation, not silently reassigned.
 24 offline tests pass, including HTTP-to-database integration, idempotency,
 closure invalidation, stale data handling, and atomic rollback. Live storage
 and >=500 volume gate remain user-run. Next: T5 embeddings, then T6 search.
+
+## T5/T6: local embeddings and hybrid retrieval
+
+Merged T4 PR #2 after four successful CI jobs. Added lazy cached CPU MiniLM
+encoder, normalized 384d vectors, batched idempotent indexing, and source
+rechecks under a write transaction to avoid publishing stale embeddings.
+Added materialized SQL BM25/cosine candidate retrieval, RRF (k=60), literal
+FTS input, deterministic final ties, and keyword/semantic/hybrid CLI modes.
+29 offline tests pass, including production SQL, source changes during
+encoding, invalid vectors, model mismatch, and closed issue exclusion.
+Real model installation/download, live indexing and relevance comparison
+remain user-run. No API layer or personalized reranking is implemented yet.
