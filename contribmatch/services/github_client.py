@@ -1,0 +1,211 @@
+"""Read-only GitHub REST client with bounded retries and pagination."""
+import asyncio
+import math
+import os
+import re
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Awaitable, Callable
+
+import httpx
+
+
+class GitHubError(RuntimeError):
+    """A safe-to-display error; response bodies and credentials are omitted."""
+
+
+class GitHubRateLimitError(GitHubError):
+    def __init__(self, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(f'GitHub rate limit reached; retry after {math.ceil(retry_after)} seconds')
+
+
+def _component(value: str) -> str:
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', value) or value in ('.', '..'):
+        raise ValueError('Invalid GitHub owner, repository, or username')
+    return value
+
+
+def _repository(value: str) -> str:
+    parts = value.split('/')
+    if len(parts) != 2:
+        raise ValueError('Repository must be owner/name')
+    return '/'.join(_component(part) for part in parts)
+
+
+class GitHubClient:
+    def __init__(
+        self, token: str | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
+        max_retries: int = 2, max_wait: float = 10,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.time,
+    ):
+        if max_retries < 0 or not math.isfinite(max_wait) or max_wait < 0:
+            raise ValueError('Retry limits must be finite and nonnegative')
+        headers = {'Accept': 'application/vnd.github+json',
+                   'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'ContribMatch/0.1'}
+        token = os.getenv('GITHUB_TOKEN') if token is None else token
+        if token:
+            headers['Authorization'] = f'Bearer {token}'
+        self._http = httpx.AsyncClient(base_url='https://api.github.com', headers=headers,
+                                      timeout=20, transport=transport, follow_redirects=False)
+        self.max_retries, self.max_wait = max_retries, max_wait
+        self._sleep, self._clock = sleep, clock
+        self.rate_limit: dict[str, str] = {}
+        self._blocked_until = 0.0
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        await self.aclose()
+
+    async def aclose(self):
+        await self._http.aclose()
+
+    def _safe_url(self, url: str) -> httpx.URL:
+        parsed = self._http.base_url.join(url)
+        if (parsed.scheme != 'https' or parsed.host != 'api.github.com'
+                or parsed.port not in (None, 443) or parsed.userinfo):
+            raise GitHubError('Refused a GitHub link outside the API origin')
+        return parsed
+
+    def _delay(self, response: httpx.Response) -> float:
+        delays = []
+        header = response.headers.get('retry-after')
+        if header:
+            try:
+                delays.append(float(header))
+            except ValueError:
+                try:
+                    delays.append(parsedate_to_datetime(header).timestamp() - self._clock())
+                except (ValueError, TypeError, OverflowError):
+                    pass
+        if response.headers.get('x-ratelimit-remaining') == '0':
+            try:
+                delays.append(float(response.headers['x-ratelimit-reset']) - self._clock() + 1)
+            except (KeyError, ValueError):
+                pass
+        valid = [max(0.0, value) for value in delays if math.isfinite(value)]
+        return max(valid) if valid else 60.0
+
+    async def _request(self, url: str, params=None) -> httpx.Response:
+        url = self._safe_url(url)
+        redirects = 0
+        attempt = 0
+        while True:
+            remaining = self._blocked_until - self._clock()
+            if remaining > 0:
+                if remaining > self.max_wait:
+                    raise GitHubRateLimitError(remaining)
+                await self._sleep(remaining)
+            try:
+                response = await self._http.get(url, params=params)
+            except httpx.TransportError:
+                if attempt >= self.max_retries:
+                    raise GitHubError('GitHub request failed after transport retries') from None
+                await self._sleep(min(2 ** attempt, self.max_wait))
+                attempt += 1
+                continue
+            self.rate_limit = {key: value for key, value in response.headers.items()
+                               if key.startswith('x-ratelimit-') or key == 'retry-after'}
+            if response.status_code in (301, 302, 303, 307, 308):
+                if redirects >= 5 or 'location' not in response.headers:
+                    raise GitHubError('GitHub redirect limit reached or missing location')
+                url = self._safe_url(str(response.url.join(response.headers['location'])))
+                params = None
+                redirects += 1
+                continue
+            limited = response.status_code == 429 or (response.status_code == 403 and (
+                response.headers.get('x-ratelimit-remaining') == '0'
+                or 'retry-after' in response.headers
+                or 'rate limit' in response.text.lower()))
+            if limited:
+                delay = self._delay(response) * (2 ** attempt)
+                self._blocked_until = self._clock() + delay
+                if attempt >= self.max_retries or delay > self.max_wait:
+                    raise GitHubRateLimitError(delay)
+                attempt += 1
+                continue
+            if response.status_code >= 500 and attempt < self.max_retries:
+                await self._sleep(min(2 ** attempt, self.max_wait))
+                attempt += 1
+                continue
+            if response.status_code != 200:
+                raise GitHubError(f'GitHub returned HTTP {response.status_code}')
+            # A successful final quota-consuming request must block subsequent calls.
+            if response.headers.get('x-ratelimit-remaining') == '0':
+                self._blocked_until = self._clock() + self._delay(response)
+            return response
+
+    @staticmethod
+    def _json(response: httpx.Response, expected: type):
+        try:
+            data = response.json()
+        except ValueError:
+            raise GitHubError('GitHub returned invalid JSON') from None
+        if not isinstance(data, expected):
+            raise GitHubError('GitHub returned an unexpected response shape')
+        return data
+
+    async def _object(self, path: str) -> dict:
+        return self._json(await self._request(path), dict)
+
+    async def get_repository(self, repo: str) -> dict:
+        return await self._object(f'/repos/{_repository(repo)}')
+
+    async def get_user(self, username: str) -> dict:
+        return await self._object(f'/users/{_component(username)}')
+
+    async def _pages(self, path: str, params: dict, limit: int, *, issues=False) -> list[dict]:
+        if limit < 0:
+            raise ValueError('limit must be nonnegative')
+        result, seen_ids, visited = [], set(), set()
+        url = path
+        while len(result) < limit:
+            marker = str(self._safe_url(url))
+            if marker in visited:
+                raise GitHubError('GitHub pagination repeated a page')
+            visited.add(marker)
+            response = await self._request(url, params)
+            for item in self._json(response, list):
+                if not isinstance(item, dict) or not isinstance(item.get('id'), int):
+                    raise GitHubError('GitHub returned an invalid list item')
+                if issues and 'pull_request' in item:
+                    continue
+                if item['id'] not in seen_ids:
+                    result.append(item)
+                    seen_ids.add(item['id'])
+                if len(result) == limit:
+                    break
+            url = response.links.get('next', {}).get('url')
+            params = None
+            if not url:
+                break
+        return result
+
+    async def get_issues(self, repo: str, limit: int = 100, *, state: str | None = None,
+                         since: str | None = None) -> list[dict]:
+        """Return non-PR issues; incremental reads default to all states."""
+        repo = _repository(repo)
+        state = state or ('all' if since else 'open')
+        if state not in ('open', 'closed', 'all'):
+            raise ValueError('state must be open, closed, or all')
+        if since:
+            try:
+                parsed = datetime.fromisoformat(since.replace('Z', '+00:00'))
+                if parsed.tzinfo is None:
+                    raise ValueError
+                since = parsed.astimezone(timezone.utc).isoformat()
+            except ValueError:
+                raise ValueError('since must be an ISO timestamp with timezone') from None
+        params = {'per_page': 100, 'state': state, 'sort': 'updated',
+                  'direction': 'asc' if since else 'desc'}
+        if since:
+            params['since'] = since
+        return await self._pages(f'/repos/{repo}/issues', params, limit, issues=True)
+
+    async def get_user_repos(self, username: str, limit: int = 30) -> list[dict]:
+        return await self._pages(f'/users/{_component(username)}/repos',
+                                 {'per_page': 100, 'sort': 'updated', 'type': 'owner'}, limit)
