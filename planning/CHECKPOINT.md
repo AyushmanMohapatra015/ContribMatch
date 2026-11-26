@@ -14,7 +14,10 @@ This section supersedes the original planning-only status below.
 - T3 merged after four passing PR CI jobs.
 - User volume probe: 452 non-PR issues at cap 150; >=500 gate pending higher cap.
 - T4 implemented and offline-tested (24 total tests); live database ingestion pending.
-- Next: user runs ingestion at cap 250; T5 embeddings and T6 hybrid search follow.
+- T4 merged after four passing CI jobs; live ingestion output still pending.
+- T5/T6 implemented on feat/embeddings-hybrid-search; 29 offline tests pass.
+- Next: user installs CPU embedding dependencies, downloads model, indexes data,
+  and compares keyword/semantic/hybrid search. Real-model verification pending.
 - Keep subscriptions optional or behind small replaceable interfaces.
 - User runs long installs/downloads/builds/ingestion and returns output.
 - Original master plan remains the execution baseline; provider, evaluation,
