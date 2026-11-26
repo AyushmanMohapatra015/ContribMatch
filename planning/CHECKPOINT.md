@@ -11,7 +11,10 @@ This section supersedes the original planning-only status below.
 - T3: async GitHub client implemented; 18 offline tests pass in total.
 - Live checks: FastAPI returned 1 open non-PR issue; VS Code returned 100.
 - LLM and full five-repo GitHub volume gates: NOT RUN. Embedding model and deployment: NOT RUN.
-- Next: user runs five-repo volume probe; then ingestion (T4).
+- T3 merged after four passing PR CI jobs.
+- User volume probe: 452 non-PR issues at cap 150; >=500 gate pending higher cap.
+- T4 implemented and offline-tested (24 total tests); live database ingestion pending.
+- Next: user runs ingestion at cap 250; T5 embeddings and T6 hybrid search follow.
 - Keep subscriptions optional or behind small replaceable interfaces.
 - User runs long installs/downloads/builds/ingestion and returns output.
 - Original master plan remains the execution baseline; provider, evaluation,

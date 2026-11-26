@@ -73,3 +73,15 @@ current data; the 100-issue behavior was verified on VS Code instead.
 Full five-repo >=500 volume gate remains user-run via github_probe.
 The restricted Windows async test process stalled; elevated offline test
 run completed in under one second. No paid providers were contacted.
+
+## T4: issue ingestion
+
+Merged passing T3 PR #1 and started feat/issue-ingestion. User's full probe
+collected 452 issues at 150/repo; higher cap is the next volume experiment.
+T4 adds payload validation, batch deduplication, stable UPSERT, stale snapshot
+protection, per-repo transactions, and CLI summary counters. Explicit --since
+fetches all states; no automatic watermark is advanced from a capped batch.
+Issue transfers are rejected pending reconciliation, not silently reassigned.
+24 offline tests pass, including HTTP-to-database integration, idempotency,
+closure invalidation, stale data handling, and atomic rollback. Live storage
+and >=500 volume gate remain user-run. Next: T5 embeddings, then T6 search.
