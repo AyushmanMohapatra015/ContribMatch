@@ -2,7 +2,7 @@
 
 Find open-source issues that match your skills using hybrid search and grounded AI explanations.
 
-**Status: early development.** Database storage, GitHub ingestion, CPU embedding indexing, CLI search, and FastAPI search/health endpoints are implemented. Offline tests use synthetic vectors; real-model verification is pending. Personalized recommendations and the LLM agent are not yet implemented. No retrieval-quality or deployment results are claimed.
+**Status: early development.** Database storage, GitHub ingestion, CPU embedding indexing, CLI search, and FastAPI search/health endpoints are implemented. Offline tests use synthetic vectors; real-model verification is pending. Manual/GitHub profiles and heuristic personalized recommendations are implemented; the LLM agent is not yet implemented. No retrieval-quality or deployment results are claimed.
 
 ## Planned workflow
 
@@ -185,3 +185,30 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Use focused issues and pull requests wit
 ## License
 
 MIT; see [LICENSE](LICENSE). External issue content, model weights, and dependencies retain their respective terms.
+
+## Developer profiles and recommendations
+
+With the model cached and the issue index populated, POST `/api/v1/profiles`
+with `manual_skills`, `github_username`, or both, plus an optional
+`experience_level` (beginner/intermediate/advanced). GitHub extraction samples
+up to 50 recent public owned repositories, excluding forks. Language weights
+are proportions of repositories, not proficiency measurements or code-byte
+shares. Topics are public repository topics. No commit-history analysis or
+LLM skill inference is claimed. Profiles store local normalized embeddings.
+Username-based refresh preserves profile IDs; each manual-only POST creates
+a separate profile. Model inference completes before profile writes begin.
+
+GET `/api/v1/recommend/{profile_id}?limit=10` retrieves up to 50 hybrid
+candidates using the stored profile vector, then applies the planned weights:
+cosine 0.45, explicit skill overlap 0.25, difficulty-label match 0.15, recency
+0.10 (30-day half-life), engagement/assignment availability 0.05. Cosine is
+clipped to [0,1] for scoring. Difficulty is beginner only for `good first issue`,
+otherwise unknown with a neutral score. Effort is unknown. Explanations are
+factual templates; scores are heuristics, not calibrated success probabilities.
+All candidates are scored by exact cosine, including keyword-only candidates.
+Recommendations are recorded locally as history. No accounts or authentication
+are implemented yet: use the local-only server binding from the startup command.
+
+Real-model search, live GitHub profile extraction, and recommendation quality
+remain pending hands-on verification; automated tests use synthetic embeddings
+and mocked GitHub data. Model/dependency setup is required before profile POSTs.

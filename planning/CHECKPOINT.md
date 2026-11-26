@@ -103,3 +103,13 @@ Pydantic configuration/contracts, lifespan initialization and Swagger implemente
 on feat/search-health-api. 35 offline tests pass. User-run server/model/index
 verification remains pending. Next planned work: T8 developer profiles and T9
 personalized recommendation ranking after reviewing live search outputs.
+
+## T8/T9 update
+
+T7 PR #4 merged after four successful CI jobs. T8/T9 implemented on
+feat/profiles-personalized-ranking with 39 passing offline tests. Manual and
+GitHub profiles, stable username refresh, stored profile vectors, five-signal
+reranking and template explanations added. User API output confirmed zero
+issues; local inspection confirms sentence-transformers is not installed.
+User must install/download, ingest, index, restart server, then verify real
+search and profiles before claiming end-to-end completion. No LLM agent yet.
