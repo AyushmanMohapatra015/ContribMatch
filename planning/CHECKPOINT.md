@@ -113,3 +113,14 @@ reranking and template explanations added. User API output confirmed zero
 issues; local inspection confirms sentence-transformers is not installed.
 User must install/download, ingest, index, restart server, then verify real
 search and profiles before claiming end-to-end completion. No LLM agent yet.
+
+## T10 update
+
+T8/T9 PR #5 merged after four passing CI jobs. User verified MiniLM shape
+(1,384), 752 ingested issues, 752 indexed vectors, and real profile/recommendation
+HTTP 200. Data-volume gate passed. FastAPI roadmap ranking first is an observed
+relevance weakness to analyze during evaluation, not proof of quality.
+T10 optional LangGraph graph and four read-only tools implemented. Agent package
+installation became available during implementation; compiled-graph offline tests
+run without provider keys. Live provider gate remains pending. CLI only; T11 API
+and cross-turn memory are not implemented. Provider/model must be configured.

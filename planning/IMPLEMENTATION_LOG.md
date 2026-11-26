@@ -120,3 +120,19 @@ validation, encoding failure atomicity and mocked GitHub signal extraction.
 Live three-user profile checks and real embedding relevance remain pending.
 Reported user 503 was explained by missing sentence-transformers dependency;
 the active database also has no ingested issues. Setup commands remain user-run.
+
+## T10: optional agent tools and graph
+
+Verified user live outputs: 752 ingested/indexed issues and successful real model
+profile/recommendation requests. T8/T9 merged after four green CI jobs.
+Implemented four read-only tools, same GitHub client for live status with bounded
+cache, isolated Gemini factory, bounded LangGraph model/tool loop and CLI.
+Compiled graph tested with scripted models; no real provider requests made.
+Five-call budget, deadline, safe partial fallback, and observed citation list are
+implemented. Memory is deferred and final prose is not schema-constrained;
+provider structured-output and tool-calling gate remains explicitly pending.
+CI installs agent extras so graph tests cannot silently skip there.
+
+T10 diagnostic fix: partial results now expose safe failure_codes for timeout, provider quota/auth/model/request failures, tool errors and unobserved citations. No raw exception details are returned. 46 tests pass. Actual user failure remains undiagnosed until the new output is supplied.
+
+Further partial diagnosis: offline Gemini construction, tool binding and graph compilation pass with a placeholder key and no API requests. Failure responses now expose exception class and terminal function name, never raw exception text or paths; 46 tests pass. User live output is required to distinguish provider failure from runtime integration errors.

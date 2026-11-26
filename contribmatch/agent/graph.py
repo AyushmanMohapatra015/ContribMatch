@@ -1,0 +1,132 @@
+"""Bounded LangGraph tool loop with an injected chat model."""
+import asyncio
+import json
+import operator
+import re
+import traceback
+from typing import Annotated, TypedDict
+
+from pydantic import BaseModel, Field
+
+from contribmatch.agent.prompts import SYSTEM
+
+
+class AgentResult(BaseModel):
+    answer: str
+    citations: list[str]
+    tool_calls: int
+    agent_status: str
+    failure_codes: list[str] = Field(default_factory=list)
+    exception_type: str | None = None
+    exception_origin: str | None = None
+
+
+class State(TypedDict):
+    messages: Annotated[list, operator.add]
+    calls: int
+    partial: bool
+    errors: list[str]
+
+
+def failure_code(exc):
+    """Classify locally; never return exception text containing request details."""
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    if isinstance(exc, TimeoutError) or 'timeout' in name or 'deadline' in text:
+        return 'timeout'
+    if '429' in text or 'resource_exhausted' in text or 'ratelimit' in name:
+        return 'provider_rate_limit'
+    if any(word in text for word in ('401', '403', 'api_key_invalid', 'permission_denied')):
+        return 'provider_auth_or_permission'
+    if '404' in text or 'not_found' in text:
+        return 'provider_model_not_found'
+    if '400' in text or 'invalid_argument' in text:
+        return 'provider_invalid_request'
+    if re.search(r'\b50[0234]\b', text) or 'servererror' in name:
+        return 'provider_unavailable'
+    if any(word in name for word in ('connect', 'transport', 'network')):
+        return 'provider_connection_failed'
+    return 'agent_execution_failed'
+
+
+def build_graph(model, tools):
+    from langchain_core.messages import SystemMessage, ToolMessage
+    from langgraph.graph import StateGraph, START, END
+
+    bound = model.bind_tools(tools)
+    by_name = {tool.name: tool for tool in tools}
+
+    async def model_node(state):
+        message = await bound.ainvoke([SystemMessage(content=SYSTEM), *state['messages']])
+        return {'messages': [message]}
+
+    async def tool_node(state):
+        messages, calls, partial = [], state['calls'], state['partial']
+        errors = list(state['errors'])
+        for call in state['messages'][-1].tool_calls:
+            if calls >= 5:
+                value = {'error': 'Tool budget exhausted'}
+                partial = True
+                errors.append('tool_budget_exhausted')
+            else:
+                calls += 1
+                try:
+                    tool = by_name[call['name']]
+                    value = await tool.ainvoke(call['args'])
+                except Exception:
+                    # No raw provider, SQL, credential, or filesystem details in output.
+                    value = {'error': 'Tool unavailable, invalid arguments, or record not found'}
+                    partial = True
+                    errors.append('tool_failed')
+            messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id']))
+        return {'messages': messages, 'calls': calls, 'partial': partial, 'errors': errors}
+
+    def route(state):
+        return 'tools' if getattr(state['messages'][-1], 'tool_calls', []) else END
+
+    graph = StateGraph(State)
+    graph.add_node('model', model_node)
+    graph.add_node('tools', tool_node)
+    graph.add_edge(START, 'model')
+    graph.add_conditional_edges('model', route)
+    graph.add_conditional_edges('tools', lambda s: END if s['calls'] >= 5 else 'model')
+    return graph.compile()
+
+
+async def run_agent(model, tools, prompt: str, *, timeout=30):
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    if not prompt.strip() or len(prompt) > 4000:
+        raise ValueError('Prompt must contain 1 to 4000 characters')
+    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False, 'errors': []}
+    latest = state
+    exception_type = exception_origin = None
+    try:
+        async with asyncio.timeout(timeout):
+            async for snapshot in build_graph(model, tools).astream(state, stream_mode='values',
+                                                                 config={'recursion_limit': 15}):
+                latest = snapshot
+    except Exception as exc:
+        exception_type = type(exc).__name__
+        frames = traceback.extract_tb(exc.__traceback__)
+        exception_origin = frames[-1].name if frames else None
+        latest = dict(latest, partial=True, errors=[*latest['errors'], failure_code(exc)])
+    evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
+    observed = sorted(set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
+    last = latest['messages'][-1]
+    content = last.content if getattr(last, 'type', '') == 'ai' and not getattr(last, 'tool_calls', []) else ''
+    if isinstance(content, list):
+        content = '\n'.join(block.get('text', '') for block in content if isinstance(block, dict))
+    if not content:
+        content = 'Agent could not finish. Available tool evidence: ' + (evidence or 'none')
+        latest['partial'] = True
+        latest['errors'].append('no_final_answer')
+    # Flag invented links; this is a citation-origin check, not entailment proof.
+    claimed = set(re.findall(r'https://github\.com/[^\s"<>\)]+', content))
+    if claimed - set(observed):
+        latest['partial'] = True
+        latest['errors'].append('unobserved_citation')
+    return AgentResult(answer=content, citations=observed, tool_calls=latest['calls'],
+                       agent_status='partial' if latest['partial'] else 'complete',
+                       failure_codes=sorted(set(latest['errors'])),
+                       exception_type=exception_type, exception_origin=exception_origin)
