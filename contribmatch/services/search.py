@@ -49,7 +49,7 @@ class SearchService:
           SELECT COALESCE(v.issue_id,f.issue_id) AS id,v.distance,
             COALESCE(1.0/(60+v.n),0)+COALESCE(1.0/(60+f.n),0) AS rrf_score
           FROM v FULL OUTER JOIN f ON v.issue_id=f.issue_id
-        ) SELECT i.id,i.title,i.html_url,i.labels,r.full_name AS repository,r.language,
+        ) SELECT i.id,i.title,i.html_url,i.labels,i.number,i.body,i.updated_at,r.full_name AS repository,r.language,
           fused.rrf_score,fused.distance AS vector_distance
           FROM fused JOIN issues i ON i.id=fused.id JOIN repositories r ON r.id=i.repo_id
           WHERE i.state='open' AND i.is_pull_request=0
