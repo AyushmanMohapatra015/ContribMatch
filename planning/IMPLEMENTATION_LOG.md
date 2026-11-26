@@ -56,3 +56,20 @@ Remote was empty when checked. Bootstrap on main, then focused feat/fix/docs
 branches and pull requests. Commit and push coherent verified changes. User
 runs lengthy operations. GitHub CLI authentication needs repair; Git remote
 access succeeds through existing Git credentials.
+
+## T3: GitHub REST client
+
+Foundation CI passed on Windows/Linux, Python 3.11/3.12. Work continued on
+feat/github-client. Async HTTPX client provides issue, repo and user reads;
+Link pagination; PR filtering before limit; ID deduplication; incremental
+state=all defaults; safe same-origin redirects; timeouts; bounded transient
+and rate-limit retries. Long quota waits return retry_after rather than
+retrying early. Error messages omit response bodies and credentials.
+
+18 offline tests pass (7 database + 11 client); offline SQLite gate passes.
+Live unauthenticated reads: FastAPI returned 1 open non-PR issue, VS Code
+returned 100. Thus FastAPI-specific 100-issue acceptance is infeasible with
+current data; the 100-issue behavior was verified on VS Code instead.
+Full five-repo >=500 volume gate remains user-run via github_probe.
+The restricted Windows async test process stalled; elevated offline test
+run completed in under one second. No paid providers were contacted.

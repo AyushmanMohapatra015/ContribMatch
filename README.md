@@ -2,7 +2,7 @@
 
 Find open-source issues that match your skills using hybrid search and grounded AI explanations.
 
-**Status: early development.** The database foundation and offline SQLite feasibility gate work. GitHub ingestion, application search endpoints, embeddings, recommendations, and the LLM agent are planned and are not yet implemented. No retrieval-quality or deployment results are claimed.
+**Status: early development.** The database foundation, offline SQLite feasibility gate, and read-only GitHub client work. Database ingestion, application search endpoints, embeddings, recommendations, and the LLM agent are planned and are not yet implemented. No retrieval-quality or deployment results are claimed.
 
 ## Planned workflow
 
@@ -47,6 +47,34 @@ Tests cover schema constraints and index invalidation. The offline gate uses syn
 - `planning/`: original plan, decisions, and current implementation checkpoint.
 
 See [CHECKPOINT](planning/CHECKPOINT.md) for current progress and [MASTER_PLAN](planning/MASTER_PLAN.md) for the original execution plan. The checkpoint records corrections and pending verification that supersede historical planning assumptions.
+
+## GitHub client and live verification
+
+`contribmatch.services.github_client.GitHubClient` is an async context manager
+with `get_issues`, `get_repository`, `get_user`, and `get_user_repos` methods.
+`get_issues(repo, limit=100)` excludes pull requests before counting the limit.
+Passing a timezone-aware `since` timestamp defaults to `state=all` so incremental
+ingestion can observe closures. API reads are not a transactionally consistent
+snapshot; ingestion should use an overlapping timestamp window and stable UPSERT.
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.github_probe
+```
+
+This explicit live check visits five seed repos sequentially and collects up to
+150 open non-PR issues per repo. It prints capped counts and rate-limit headers,
+never tokens or issue bodies. A total of 500 passes the data-volume gate;
+`NOT_MET` requires expanding the seed list, not inventing data. It does not store
+issues. Override `--repos owner/repo,owner/repo` and `--limit 150` as needed.
+
+The client reads `GITHUB_TOKEN` from the process environment (optional for public
+reads); it does not load `.env`. Requests time out after 20 seconds, retry up to
+twice, and only automatically wait up to 10 seconds per retry. Longer waits raise
+`GitHubRateLimitError` with `retry_after`; callers must wait before retrying.
+There is no automatic reauthentication. Use one client serially for ingestion.
+
+API behavior follows GitHub's [issues documentation](https://docs.github.com/en/rest/issues/issues)
+and [rate-limit guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
 
 ## Contributing
 

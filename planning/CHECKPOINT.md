@@ -2,14 +2,16 @@
 
 This section supersedes the original planning-only status below.
 
-- T1: scaffolding and editable installation verified; Git/GitHub setup pending.
+- T1: scaffolding and editable installation verified; Git/GitHub bootstrap pushed; all four foundation CI jobs passed.
 - T2: schema v2 and connection layer implemented; CLI creates database; seven
   production-schema tests pass (constraints, invalidation, close/reopen/delete).
 - SQLite feasibility gate: PASS with synthetic 384d vectors, reference RRF,
   FTS escaping, rebuild, vector replacement and backup checks.
 - Runtime: Python 3.11.9, SQLite 3.45.1, sqlite-vec 0.1.9.
-- LLM and GitHub volume gates: NOT RUN. Embedding model and deployment: NOT RUN.
-- Next: GitHub setup, GitHub client/volume gate (T3), then ingestion (T4).
+- T3: async GitHub client implemented; 18 offline tests pass in total.
+- Live checks: FastAPI returned 1 open non-PR issue; VS Code returned 100.
+- LLM and full five-repo GitHub volume gates: NOT RUN. Embedding model and deployment: NOT RUN.
+- Next: user runs five-repo volume probe; then ingestion (T4).
 - Keep subscriptions optional or behind small replaceable interfaces.
 - User runs long installs/downloads/builds/ingestion and returns output.
 - Original master plan remains the execution baseline; provider, evaluation,
