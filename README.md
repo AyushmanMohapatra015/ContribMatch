@@ -2,7 +2,7 @@
 
 Find open-source issues that match your skills using hybrid search and grounded AI explanations.
 
-**Status: early development.** Database storage, GitHub ingestion, CPU embedding indexing, and keyword/semantic/hybrid CLI search are implemented. Offline tests use synthetic vectors; real-model verification is pending. Application API endpoints, personalized recommendations, and the LLM agent are not yet implemented. No retrieval-quality or deployment results are claimed.
+**Status: early development.** Database storage, GitHub ingestion, CPU embedding indexing, CLI search, and FastAPI search/health endpoints are implemented. Offline tests use synthetic vectors; real-model verification is pending. Personalized recommendations and the LLM agent are not yet implemented. No retrieval-quality or deployment results are claimed.
 
 ## Planned workflow
 
@@ -145,6 +145,38 @@ Do not compare vectors from different models; a mismatch requires reindexing.
 
 See [Sentence Transformers](https://www.sbert.net/docs/package_reference/sentence_transformer/model.html)
 for encoding and local-cache behavior.
+
+## Run the API
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn contribmatch.main:app --host 127.0.0.1 --port 8000
+```
+
+Keep that terminal running. Open http://127.0.0.1:8000/docs for Swagger.
+In a second terminal:
+
+```powershell
+Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/health' | ConvertTo-Json
+Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/search?q=python%20testing&mode=keyword&limit=5' | ConvertTo-Json -Depth 6
+Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/search?q=python%20testing&mode=hybrid&limit=5' | ConvertTo-Json -Depth 6
+```
+
+The API loads `DATABASE_PATH` from environment or `.env`; CLI commands still
+use process environment/arguments only. Startup initializes the schema but
+never ingests data or downloads/loads a model. Each request owns its database
+connection. Synchronous search runs in FastAPI's thread pool; a per-process
+lock serializes search to prevent duplicate model loads and concurrent inference.
+Use one worker initially: each additional worker would load its own model.
+
+Search accepts `q` (1–2000 characters, not whitespace-only), `limit` (1–100),
+`mode` (keyword/semantic/hybrid), and `state=open`. Other filters are deferred.
+`total_results` counts returned results. `match_score` is raw RRF, not a
+percentage. `index_updated_at` is the latest repository fetch timestamp,
+not proof that all vectors are current. Health is a database liveness check,
+not semantic-search readiness; it reports indexed counts and whether a model
+has loaded. The LLM is not implemented and reports unavailable.
+Missing models/model mismatch and database failures return HTTP 503; invalid
+parameters return 422. Responses omit internal exception paths.
 
 ## Contributing
 

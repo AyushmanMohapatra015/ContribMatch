@@ -97,3 +97,13 @@ FTS input, deterministic final ties, and keyword/semantic/hybrid CLI modes.
 encoding, invalid vectors, model mismatch, and closed issue exclusion.
 Real model installation/download, live indexing and relevance comparison
 remain user-run. No API layer or personalized reranking is implemented yet.
+
+## T7: FastAPI search and health
+
+T5/T6 CI passed Windows/Linux on Python 3.11/3.12 and PR #3 was merged.
+Added API factory/lifespan, Pydantic settings and response contracts, per-request
+SQLite connections, query validation, health/database diagnostics, safe 503s,
+and keyword/semantic/hybrid routes. Per-process search lock protects lazy model
+load/inference. 35 offline tests pass including docs/OpenAPI and HTTP failure
+cases. Current Starlette emits an httpx TestClient deprecation warning; tests
+pass without additional dependencies. Live model/server verification pending.
