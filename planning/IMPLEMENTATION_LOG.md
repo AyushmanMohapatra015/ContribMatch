@@ -107,3 +107,16 @@ and keyword/semantic/hybrid routes. Per-process search lock protects lazy model
 load/inference. 35 offline tests pass including docs/OpenAPI and HTTP failure
 cases. Current Starlette emits an httpx TestClient deprecation warning; tests
 pass without additional dependencies. Live model/server verification pending.
+
+## T8/T9: profiles and recommendation ranking
+
+Added public owned-repo language/topic signals (up to 50 repos, no proficiency
+claim), manual profiles, stable username UPSERT, atomic profile-vector writes,
+and API routes. Reranking follows five planned weights over hybrid candidates,
+with exact cosine for every candidate. Scores/components and grounded template
+explanations returned; unknown difficulty/effort are not fabricated. History
+is persisted. 39 offline tests pass, including Python vs Rust ranking changes,
+validation, encoding failure atomicity and mocked GitHub signal extraction.
+Live three-user profile checks and real embedding relevance remain pending.
+Reported user 503 was explained by missing sentence-transformers dependency;
+the active database also has no ingested issues. Setup commands remain user-run.

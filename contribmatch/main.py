@@ -6,7 +6,7 @@ from threading import Lock
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from contribmatch.api import admin, search
+from contribmatch.api import admin, search, profiles, recommend
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
@@ -31,6 +31,8 @@ def create_app(settings: Settings | None = None, *, encoder=None) -> FastAPI:
                   description='Open-source issue search. RRF scores are not match probabilities.')
     app.include_router(admin.router, prefix='/api/v1', tags=['health'])
     app.include_router(search.router, prefix='/api/v1', tags=['search'])
+    app.include_router(profiles.router, prefix='/api/v1', tags=['profiles'])
+    app.include_router(recommend.router, prefix='/api/v1', tags=['recommendations'])
 
     @app.exception_handler(sqlite3.Error)
     async def database_error(request: Request, exc: sqlite3.Error):

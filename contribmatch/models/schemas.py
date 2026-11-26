@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class SearchResult(BaseModel):
@@ -33,3 +33,46 @@ class HealthResponse(BaseModel):
     embedding_model: str
     embedding_model_loaded: bool
     llm_available: bool = False
+
+
+class ProfileInput(BaseModel):
+    github_username: str | None = Field(default=None, pattern=r'^[A-Za-z0-9-]{1,39}$')
+    manual_skills: str | None = Field(default=None, max_length=2000)
+    experience_level: Literal['beginner', 'intermediate', 'advanced'] = 'intermediate'
+
+    @model_validator(mode='after')
+    def require_source(self):
+        if not self.github_username and not (self.manual_skills or '').strip():
+            raise ValueError('Provide github_username or manual_skills')
+        return self
+
+
+class ProfileResponse(BaseModel):
+    id: int
+    github_username: str | None
+    display_name: str | None
+    languages: dict[str, float]
+    topics: list[str]
+    experience_level: str
+    profile_summary: str
+
+
+class RecommendationResult(BaseModel):
+    rank: int
+    issue_id: int
+    repo: str
+    number: int
+    title: str
+    match_score: float
+    score_components: dict[str, float]
+    difficulty: str
+    estimated_effort: str | None
+    explanation: str
+    html_url: str
+    labels: list[str]
+
+
+class RecommendationResponse(BaseModel):
+    profile: ProfileResponse
+    recommendations: list[RecommendationResult]
+    generated_at: str
