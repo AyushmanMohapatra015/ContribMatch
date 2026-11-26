@@ -1,0 +1,95 @@
+"""Bounded LangGraph tool loop with an injected chat model."""
+import asyncio
+import json
+import operator
+import re
+from typing import Annotated, TypedDict
+
+from pydantic import BaseModel
+
+from contribmatch.agent.prompts import SYSTEM
+
+
+class AgentResult(BaseModel):
+    answer: str
+    citations: list[str]
+    tool_calls: int
+    agent_status: str
+
+
+class State(TypedDict):
+    messages: Annotated[list, operator.add]
+    calls: int
+    partial: bool
+
+
+def build_graph(model, tools):
+    from langchain_core.messages import SystemMessage, ToolMessage
+    from langgraph.graph import StateGraph, START, END
+
+    bound = model.bind_tools(tools)
+    by_name = {tool.name: tool for tool in tools}
+
+    async def model_node(state):
+        message = await bound.ainvoke([SystemMessage(content=SYSTEM), *state['messages']])
+        return {'messages': [message]}
+
+    async def tool_node(state):
+        messages, calls, partial = [], state['calls'], state['partial']
+        for call in state['messages'][-1].tool_calls:
+            if calls >= 5:
+                value = {'error': 'Tool budget exhausted'}
+                partial = True
+            else:
+                calls += 1
+                try:
+                    tool = by_name[call['name']]
+                    value = await tool.ainvoke(call['args'])
+                except Exception:
+                    # No raw provider, SQL, credential, or filesystem details in output.
+                    value = {'error': 'Tool unavailable, invalid arguments, or record not found'}
+                    partial = True
+            messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id']))
+        return {'messages': messages, 'calls': calls, 'partial': partial}
+
+    def route(state):
+        return 'tools' if getattr(state['messages'][-1], 'tool_calls', []) else END
+
+    graph = StateGraph(State)
+    graph.add_node('model', model_node)
+    graph.add_node('tools', tool_node)
+    graph.add_edge(START, 'model')
+    graph.add_conditional_edges('model', route)
+    graph.add_conditional_edges('tools', lambda s: END if s['calls'] >= 5 else 'model')
+    return graph.compile()
+
+
+async def run_agent(model, tools, prompt: str, *, timeout=30):
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    if not prompt.strip() or len(prompt) > 4000:
+        raise ValueError('Prompt must contain 1 to 4000 characters')
+    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False}
+    latest = state
+    try:
+        async with asyncio.timeout(timeout):
+            async for snapshot in build_graph(model, tools).astream(state, stream_mode='values',
+                                                                 config={'recursion_limit': 15}):
+                latest = snapshot
+    except Exception:
+        latest = dict(latest, partial=True)
+    evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
+    observed = sorted(set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
+    last = latest['messages'][-1]
+    content = last.content if getattr(last, 'type', '') == 'ai' and not getattr(last, 'tool_calls', []) else ''
+    if isinstance(content, list):
+        content = '\n'.join(block.get('text', '') for block in content if isinstance(block, dict))
+    if not content:
+        content = 'Agent could not finish. Available tool evidence: ' + (evidence or 'none')
+        latest['partial'] = True
+    # Flag invented links; this is a citation-origin check, not entailment proof.
+    claimed = set(re.findall(r'https://github\.com/[^\s"<>\)]+', content))
+    if claimed - set(observed):
+        latest['partial'] = True
+    return AgentResult(answer=content, citations=observed, tool_calls=latest['calls'],
+                       agent_status='partial' if latest['partial'] else 'complete')

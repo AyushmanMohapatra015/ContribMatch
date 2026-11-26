@@ -212,3 +212,42 @@ are implemented yet: use the local-only server binding from the startup command.
 Real-model search, live GitHub profile extraction, and recommendation quality
 remain pending hands-on verification; automated tests use synthetic embeddings
 and mocked GitHub data. Model/dependency setup is required before profile POSTs.
+
+## Optional LangGraph agent (T10)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[agent]"
+.\.venv\Scripts\python.exe -m pip check
+```
+
+The agent graph binds four read-only tools: local `search_issues`, tentative
+`analyze_difficulty`, evidence-based `explain_match`, and live GitHub
+`check_issue_status` (cached at most five minutes). Provider creation is isolated
+in `agent/provider.py`. Core search/ranking works without these dependencies.
+
+For an explicit live CLI run, set process environment variables `LLM_PROVIDER`
+to `gemini`, `LLM_MODEL` to an active tool-capable model available in your account,
+and `GEMINI_API_KEY` locally. The CLI does not read `.env`. Never commit keys.
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.agent_cli "Find Python testing issues and cite their GitHub URLs"
+```
+
+Runs may consume provider quota. No default model ID is assumed. Other providers
+require a small tested adapter; compatibility is not presumed. Optional LangSmith
+tracing can remain disabled. There is no agent HTTP endpoint until T11 and no
+cross-turn memory in T10. Each CLI invocation is a separate turn.
+
+The graph allows five actual tool calls and a 30-second async deadline; individual
+provider requests have a 20-second timeout and no provider retries. Tool failures
+return safe errors and may be reconsidered within the remaining call budget.
+Timeout/failure returns partial evidence rather than fabricated completion.
+Cancellation cannot forcibly stop an already-running CPU inference thread.
+An output envelope contains answer, observed citations, actual tool-call count,
+and complete/partial status. Citation-origin checking flags invented GitHub links;
+it is not a guarantee that every claim is entailed by evidence. Text from issues
+is untrusted data. The final prose is not yet provider-schema constrained.
+
+Offline tests execute the real compiled graph against scripted models, without
+API keys. Live model tool calling and structured-output capability still need
+account-level verification. See the [LangGraph quickstart](https://docs.langchain.com/oss/python/langgraph/quickstart).

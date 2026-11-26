@@ -120,3 +120,15 @@ validation, encoding failure atomicity and mocked GitHub signal extraction.
 Live three-user profile checks and real embedding relevance remain pending.
 Reported user 503 was explained by missing sentence-transformers dependency;
 the active database also has no ingested issues. Setup commands remain user-run.
+
+## T10: optional agent tools and graph
+
+Verified user live outputs: 752 ingested/indexed issues and successful real model
+profile/recommendation requests. T8/T9 merged after four green CI jobs.
+Implemented four read-only tools, same GitHub client for live status with bounded
+cache, isolated Gemini factory, bounded LangGraph model/tool loop and CLI.
+Compiled graph tested with scripted models; no real provider requests made.
+Five-call budget, deadline, safe partial fallback, and observed citation list are
+implemented. Memory is deferred and final prose is not schema-constrained;
+provider structured-output and tool-calling gate remains explicitly pending.
+CI installs agent extras so graph tests cannot silently skip there.

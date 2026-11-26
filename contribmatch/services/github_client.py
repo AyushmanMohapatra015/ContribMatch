@@ -158,6 +158,11 @@ class GitHubClient:
     async def get_user(self, username: str) -> dict:
         return await self._object(f'/users/{_component(username)}')
 
+    async def get_issue(self, repo: str, issue_number: int) -> dict:
+        if issue_number < 1:
+            raise ValueError('Issue number must be positive')
+        return await self._object(f'/repos/{_repository(repo)}/issues/{issue_number}')
+
     async def _pages(self, path: str, params: dict, limit: int, *, issues=False) -> list[dict]:
         if limit < 0:
             raise ValueError('limit must be nonnegative')
