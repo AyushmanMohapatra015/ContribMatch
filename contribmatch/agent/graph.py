@@ -3,6 +3,7 @@ import asyncio
 import json
 import operator
 import re
+import traceback
 from typing import Annotated, TypedDict
 
 from pydantic import BaseModel, Field
@@ -16,6 +17,8 @@ class AgentResult(BaseModel):
     tool_calls: int
     agent_status: str
     failure_codes: list[str] = Field(default_factory=list)
+    exception_type: str | None = None
+    exception_origin: str | None = None
 
 
 class State(TypedDict):
@@ -39,6 +42,10 @@ def failure_code(exc):
         return 'provider_model_not_found'
     if '400' in text or 'invalid_argument' in text:
         return 'provider_invalid_request'
+    if re.search(r'\b50[0234]\b', text) or 'servererror' in name:
+        return 'provider_unavailable'
+    if any(word in name for word in ('connect', 'transport', 'network')):
+        return 'provider_connection_failed'
     return 'agent_execution_failed'
 
 
@@ -93,12 +100,16 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
         raise ValueError('Prompt must contain 1 to 4000 characters')
     state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False, 'errors': []}
     latest = state
+    exception_type = exception_origin = None
     try:
         async with asyncio.timeout(timeout):
             async for snapshot in build_graph(model, tools).astream(state, stream_mode='values',
                                                                  config={'recursion_limit': 15}):
                 latest = snapshot
     except Exception as exc:
+        exception_type = type(exc).__name__
+        frames = traceback.extract_tb(exc.__traceback__)
+        exception_origin = frames[-1].name if frames else None
         latest = dict(latest, partial=True, errors=[*latest['errors'], failure_code(exc)])
     evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
     observed = sorted(set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
@@ -117,4 +128,5 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
         latest['errors'].append('unobserved_citation')
     return AgentResult(answer=content, citations=observed, tool_calls=latest['calls'],
                        agent_status='partial' if latest['partial'] else 'complete',
-                       failure_codes=sorted(set(latest['errors'])))
+                       failure_codes=sorted(set(latest['errors'])),
+                       exception_type=exception_type, exception_origin=exception_origin)

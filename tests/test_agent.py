@@ -120,6 +120,8 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.agent_status,'partial')
         self.assertNotIn('secret credential',result.answer)
         self.assertIn('agent_execution_failed', result.failure_codes)
+        self.assertEqual(result.exception_type, 'RuntimeError')
+        self.assertEqual(result.exception_origin, 'ainvoke')
 
     async def test_timeout(self):
         import asyncio
@@ -141,3 +143,4 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure_code(RuntimeError('429 RESOURCE_EXHAUSTED secret-key')), 'provider_rate_limit')
         self.assertEqual(failure_code(RuntimeError('403 PERMISSION_DENIED secret-key')), 'provider_auth_or_permission')
         self.assertEqual(failure_code(RuntimeError('404 NOT_FOUND secret-key')), 'provider_model_not_found')
+        self.assertEqual(failure_code(RuntimeError('503 temporary failure')), 'provider_unavailable')
