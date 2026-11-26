@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foundation:
+    name: Foundation (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install package and check dependencies
+        run: |
+          python -m pip install .
+          python -m pip check
+      - name: Run database tests
+        run: python -m unittest discover -s tests -v
+      - name: Run offline hybrid gate
+        run: python scripts/verify_sqlite.py
+      - name: Initialize installed package schema outside checkout
+        working-directory: ${{ runner.temp }}
+        run: python -m contribmatch.database --path ci-smoke.db

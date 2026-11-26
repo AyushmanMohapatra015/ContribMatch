@@ -1,0 +1,58 @@
+# Implementation log
+
+## Foundation verification
+
+Local runtime: Python 3.11.9, SQLite 3.45.1, sqlite-vec 0.1.9.
+
+`scripts/verify_sqlite.py` passed using synthetic normalized 384-dimensional
+vectors. It checks hybrid RRF against an independent Python calculation,
+different hybrid rankings, literal FTS inputs, stable issue IDs on UPSERT,
+close/delete invalidation, open-only FTS rebuild, vector replacement, and
+SQLite backup integrity with working FTS and vector queries.
+
+Observed restriction: vec0 KNN rejects multiple ORDER BY terms. Materialize
+the KNN results before applying deterministic distance/ID ordering. Boundary
+ties in the initial KNN candidate selection remain a separate consideration.
+
+Subscriptions must remain removable: no provider-specific retrieval, ranking,
+or database logic. LangSmith stays optional; hosting/provider decisions await
+account checks. The web-agent handoff had no live browsing, so its pricing
+and model recommendations are research leads rather than verified facts.
+
+Scaffolding created; user editable installation and pip check passed. No
+LLM gate, GitHub volume gate, model download, deployment, or memory benchmark
+has passed yet. Full production schema is the next implementation task.
+
+## T2: database schema and connection
+
+Implemented schema v1, foreign-key enforcement, WAL, extension loading with
+loading disabled afterwards, and atomic schema initialization. CLI initialized
+`data/contribmatch.db`. Three unittest cases passed. Synthetic hybrid gate
+re-ran successfully. Open-only FTS uses a matching content view for rebuilds.
+Text/state changes invalidate vectors; metadata-only comment updates retain them.
+Profile changes also invalidate profile vectors. Embedding ingestion must refresh
+vectors when repository language/topics change; that service is not implemented.
+Git is not initialized and no remote repository has been created.
+
+## Repository preparation and database review
+
+Prepared README, MIT LICENSE (ContribMatch contributors), CONTRIBUTING,
+PR/issue templates, expanded gitignore, line endings and CI. GitHub Actions
+matrix targets Windows/Linux and Python 3.11/3.12; hosted runs are pending.
+README explicitly separates working foundation from planned features.
+
+Database review fixed repository-context invalidation. Schema v2 includes a
+transactional v1 migration; the existing local DB was migrated successfully.
+Seven tests pass, including migration preservation, profile/repository
+invalidation, and rollback consistency. Offline hybrid gate passes.
+CI installs a non-editable package and initializes outside checkout to verify
+SQL package resources. That clean hosted install is not yet verified locally.
+No Git repository initialized, remote created, commits made or files published.
+
+## GitHub coordination
+
+Remote: https://github.com/AyushmanMohapatra015/ContribMatch.git (initially private).
+Remote was empty when checked. Bootstrap on main, then focused feat/fix/docs
+branches and pull requests. Commit and push coherent verified changes. User
+runs lengthy operations. GitHub CLI authentication needs repair; Git remote
+access succeeds through existing Git credentials.

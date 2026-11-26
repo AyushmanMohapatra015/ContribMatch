@@ -1,0 +1,89 @@
+# Active implementation status — 2026-11-26
+
+This section supersedes the original planning-only status below.
+
+- T1: scaffolding and editable installation verified; Git/GitHub setup pending.
+- T2: schema v2 and connection layer implemented; CLI creates database; seven
+  production-schema tests pass (constraints, invalidation, close/reopen/delete).
+- SQLite feasibility gate: PASS with synthetic 384d vectors, reference RRF,
+  FTS escaping, rebuild, vector replacement and backup checks.
+- Runtime: Python 3.11.9, SQLite 3.45.1, sqlite-vec 0.1.9.
+- LLM and GitHub volume gates: NOT RUN. Embedding model and deployment: NOT RUN.
+- Next: GitHub setup, GitHub client/volume gate (T3), then ingestion (T4).
+- Keep subscriptions optional or behind small replaceable interfaces.
+- User runs long installs/downloads/builds/ingestion and returns output.
+- Original master plan remains the execution baseline; provider, evaluation,
+  deployment and schedule amendments still need consolidated revision.
+
+---
+
+# CHECKPOINT
+
+## Current Phase
+**Phase:** PLANNING COMPLETE
+**Status:** ✅ DONE
+**Timestamp:** 2026-11-26T17:45+05:30
+
+## Files and Purpose
+| File | Purpose | Status |
+|------|---------|--------|
+| `PROJECT_BRIEF.md` | Original requirements and constraints | ✅ Complete |
+| `RESEARCH.md` | Sources, candidate ideas, verified findings, uncertainties | ✅ Complete |
+| `DECISIONS.md` | Decision log: project selection, tech stack, scope boundaries | ✅ Complete |
+| `MASTER_PLAN.md` | The comprehensive execution plan — 12 sections, all requirements covered | ✅ FINAL |
+| `CHECKPOINT.md` | This file — recovery state | ✅ Current |
+
+## Completed Work
+- [x] Created planning directory and all checkpoint files
+- [x] Researched: job APIs, GitHub API, existing OSS issue tools, LLM costs, embeddings, vector DBs, deployment platforms, eval frameworks, FastAPI+LangGraph patterns
+- [x] Compared 5 candidate ideas (ContribMatch, JobLens, DocPilot, PaperTrail, RepoRadar) with weighted scoring
+- [x] Selected ContribMatch (weighted score 4.75) over JobLens (4.60) — decisive factor: distinctiveness
+- [x] Decided tech stack: FastAPI, SQLite+FTS5+sqlite-vec, all-MiniLM-L6-v2, Gemini API, LangGraph
+- [x] Defined scope boundaries (essential / optional / deferred)
+- [x] Wrote complete MASTER_PLAN.md with all 12 required sections
+- [x] Ran final consistency audit — plan is internally consistent and feasible
+- [x] Marked MASTER_PLAN.md as FINAL
+
+## Selected Project
+**ContribMatch** — Semantic open-source issue recommender with LLM agent
+- Matches developers to OSS issues using hybrid search (BM25 + embeddings + RRF) + personalized scoring
+- LangGraph agent with 4 tools for analysis and explanation
+- SQLite (FTS5 + sqlite-vec) for zero-infrastructure hybrid search
+- FastAPI backend, Docker deployment, evaluation pipeline
+
+## First Implementation Task
+**T1: Project Scaffolding** → immediately followed by **T2: Database Schema + Connection**
+- Set up repo, virtual environment, install dependencies
+- Create SQLite database with all tables, FTS5, sqlite-vec, triggers
+- Target: first 2–3 hours of Day 1
+
+## Feasibility Gates (Run First on Day 1)
+1. sqlite-vec + FTS5 coexistence (1h)
+2. Gemini API free tier tool calling (30min)
+3. GitHub API issue volume ≥500 across 5 repos (15min)
+
+## Remaining Assumptions (Need Hands-On Verification)
+- Exact Gemini model identifier (check Google AI Studio on Day 1)
+- sqlite-vec + FTS5 FULL OUTER JOIN works in Python 3.12's SQLite (verify in Gate 1)
+- Gemini free tier rate limits sufficient for development pace (verify in Gate 2)
+
+## Continuation Prompt (for Implementation Phase)
+```
+Read the following files in order:
+1. d:\Project_RAG_Main\planning\PROJECT_BRIEF.md
+2. d:\Project_RAG_Main\planning\CHECKPOINT.md
+3. d:\Project_RAG_Main\planning\DECISIONS.md
+4. d:\Project_RAG_Main\planning\MASTER_PLAN.md
+
+Planning is COMPLETE. The project is ContribMatch — a semantic open-source issue
+recommender with LLM agent. The MASTER_PLAN.md is FINAL and contains the full
+execution plan with 12 sections.
+
+Begin implementation starting with:
+1. Run the 3 feasibility gates (Section "Early Feasibility Gates" in MASTER_PLAN.md)
+2. T1: Project Scaffolding
+3. T2: Database Schema + Connection
+
+Follow the day-by-day schedule in Section 2 of MASTER_PLAN.md. Refer to the task
+breakdown in Section 10 for acceptance criteria and verification methods.
+```
