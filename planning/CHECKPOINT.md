@@ -175,3 +175,5 @@ provider construction fallback, nonblocking busy-encoder fallback and UI timeout
 See docs/reliability.md for deliberate deviations and unresolved limits.
 No paid calls. Next: deployment/memory verification and evaluation; remaining
 mobile/enabled-agent UI checks should accompany polish.
+
+PR #10 subsequently passed all four CI jobs and was squash-merged. Reliability branch reconciled with main, preserving T13 additions over identical UI content.
