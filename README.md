@@ -6,7 +6,7 @@ Find open-source issues that match your skills using hybrid search and grounded 
 
 ## Planned workflow
 
-GitHub issues → SQLite → keyword and vector retrieval → reciprocal rank fusion → developer-aware ranking → tool-grounded explanations.
+GitHub issues â†’ SQLite â†’ keyword and vector retrieval â†’ reciprocal rank fusion â†’ developer-aware ranking â†’ tool-grounded explanations.
 
 The core will run locally. Hosted LLM access will use a small replaceable interface; LangSmith tracing will be optional. Subscriptions are not required for database verification.
 
@@ -168,7 +168,7 @@ connection. Synchronous search runs in FastAPI's thread pool; a per-process
 lock serializes search to prevent duplicate model loads and concurrent inference.
 Use one worker initially: each additional worker would load its own model.
 
-Search accepts `q` (1�2000 characters, not whitespace-only), `limit` (1�100),
+Search accepts `q` (1–2000 characters, not whitespace-only), `limit` (1–100),
 `mode` (keyword/semantic/hybrid), and `state=open`. Other filters are deferred.
 `total_results` counts returned results. `match_score` is raw RRF, not a
 percentage. `index_updated_at` is the latest repository fetch timestamp,
@@ -331,3 +331,10 @@ cached public signals are used. Search falls back to accurately labeled keyword
 retrieval if no vectors exist. Per-issue fetch timestamps identify old snapshots.
 The browser bounds request waits to 90 seconds and never automatically retries
 paid requests. Server work may continue after browser cancellation.
+
+## Docker and memory verification (T14)
+
+See [docs/docker-memory.md](docs/docker-memory.md) for build, WAL-safe snapshot,
+2 GB baseline and 512 MB workload commands. The container uses CPU embeddings,
+a non-root single worker, separate database copy and disabled agent. Actual
+image build and memory measurements are pending; no hosting tier is verified.

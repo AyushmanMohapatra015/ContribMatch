@@ -178,3 +178,13 @@ public signals ask for manual input. Safe constructor failure and busy encoder
 fallback avoid raw exceptions/unbounded fallback waits. UI waits bound to 90s,
 consent reset at paid submit, source timestamps shown per card. No paid retries
 or calls. Reliability matrix records deferred ranking/UX checks and plan changes.
+
+## T14 packaging checkpoint
+
+PR #11 merged after four passing CI jobs. Added non-root CPU Docker image,
+allowlisted context, localhost Compose on 8002, separate WAL-safe DB backup,
+real local embedding workload and cgroup memory/state diagnostics. Compose
+config validates. Docker engine was not running, so no image build or memory
+measurement is claimed. User runs docs/docker-memory.md at 2GB then 512MB;
+agent stays off, no credentials passed. Render deployment is still pending.
+Three helper tests pass. README encoding normalized to UTF-8 for reliable edits.

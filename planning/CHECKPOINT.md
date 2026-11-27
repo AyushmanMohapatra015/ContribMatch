@@ -177,3 +177,13 @@ No paid calls. Next: deployment/memory verification and evaluation; remaining
 mobile/enabled-agent UI checks should accompany polish.
 
 PR #10 subsequently passed all four CI jobs and was squash-merged. Reliability branch reconciled with main, preserving T13 additions over identical UI content.
+
+## T14 packaging checkpoint
+
+PR #11 merged after four passing CI jobs. Added non-root CPU Docker image,
+allowlisted context, localhost Compose on 8002, separate WAL-safe DB backup,
+real local embedding workload and cgroup memory/state diagnostics. Compose
+config validates. Docker engine was not running, so no image build or memory
+measurement is claimed. User runs docs/docker-memory.md at 2GB then 512MB;
+agent stays off, no credentials passed. Render deployment is still pending.
+Three helper tests pass. README encoding normalized to UTF-8 for reliable edits.
