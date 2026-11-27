@@ -22,7 +22,7 @@ class AgentToolsTests(unittest.IsolatedAsyncioTestCase):
         db = connect(path)
         try:
             initialize(db)
-            store_repository(db, repository(), [issue()])
+            store_repository(db, repository(), [dict(issue(), number=41761)])
             index_issues(db, Encoder())
             save_profile(db, Encoder(), manual_skills='Python testing')
         finally:
@@ -33,7 +33,12 @@ class AgentToolsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.tools.search_issues('python')), 1)
         self.assertEqual(self.tools.analyze_difficulty(1)['difficulty'], 'unknown')
         self.assertIsNone(self.tools.analyze_difficulty(1)['estimated_hours'])
-        self.assertEqual(self.tools.explain_match(1,1)['profile_id'],1)
+        evidence = self.tools.explain_match(1,1)
+        self.assertEqual(evidence['profile_id'],1)
+        self.assertEqual(evidence['local_issue_id'],1)
+        self.assertEqual(evidence['github_issue_number'],41761)
+        self.assertEqual(evidence['repository'],'owner/repo')
+        self.assertEqual(evidence['difficulty'],'unknown')
         with self.assertRaises(LookupError):
             self.tools.explain_match(999,1)
         with self.assertRaises(ValueError):
