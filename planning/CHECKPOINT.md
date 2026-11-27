@@ -150,3 +150,5 @@ by default behavior, per-process concurrency guard, safe failures and local
 profile fallback. Memory explicitly deferred. User must restart the server in
 the terminal containing provider variables and AGENT_ENABLED=true for live test.
 No paid calls were made by the assistant. Live Nebius verification pending.
+
+Live Nebius CLI completed with one explain_match call and no failure codes; T11 HTTP returned 200 success. PR #8 merged after four green CI jobs. Follow-up fix distinguishes local IDs from GitHub issue numbers and exposes unknown difficulty. Prompt compliance still requires live/evaluation verification. Next master-plan task: T12 minimal UI.

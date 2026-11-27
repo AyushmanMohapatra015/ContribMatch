@@ -155,3 +155,5 @@ partial envelopes and local fallback. No memory claim; thread_id input rejected.
 All 55 tests pass without skips after dependency became available, including
 provider protocol test and API success/failure/no-spend guards. Live model/API
 checks remain user-run. No inference credits consumed by assistant tests.
+
+Live verification passed for CLI and T11. Observed generated text confused local ID 513 with GitHub #41761 and inferred difficulty from core label. Added explicit GitHub number/repo/difficulty evidence and prompt rules; regression fixture uses unequal IDs. No further paid calls made.

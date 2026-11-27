@@ -53,11 +53,15 @@ class AgentTools:
         db = connect(self.path)
         try:
             profile = get_profile(db, profile_id)
-            row = db.execute('''SELECT i.title,i.labels,i.html_url,r.language FROM issues i
+            row = db.execute('''SELECT i.title,i.labels,i.html_url,i.number,r.full_name,r.language FROM issues i
               JOIN repositories r ON r.id=i.repo_id WHERE i.id=?''', (issue_id,)).fetchone()
             if row is None:
                 raise LookupError('Issue not found')
             return {'issue_id': issue_id, 'profile_id': profile_id,
+                    'local_issue_id': issue_id, 'github_issue_number': row['number'],
+                    'repository': row['full_name'],
+                    'difficulty': 'beginner' if 'good first issue' in
+                        [label.lower() for label in json.loads(row['labels'] or '[]')] else 'unknown',
                     'profile_summary': profile['profile_summary'][:2000],
                     'title': row['title'], 'repository_language': row['language'],
                     'labels': json.loads(row['labels'] or '[]'), 'html_url': row['html_url'],
