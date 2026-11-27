@@ -144,3 +144,14 @@ explicit model/key, Chat Completions, 1024 output tokens and bounded timeout.
 Google failure remains unresolved; checkpoint retained. Tests: 50 discovered,
 49 pass, one protocol test skipped locally pending optional package installation.
 CI installs both extras to run it. Live Nebius calls not made; no key available.
+
+## T11 and CLI setup diagnosis
+
+Confirmed missing langchain_openai caused generic CLI setup error before any
+Nebius inference. Improved CLI dependency hints. Adapter PR #7 merged after
+four green CI jobs. T11 exposes opt-in single-turn HTTP agent requests, blocks
+concurrent turns, checks profiles before model construction, returns explicit
+partial envelopes and local fallback. No memory claim; thread_id input rejected.
+All 55 tests pass without skips after dependency became available, including
+provider protocol test and API success/failure/no-spend guards. Live model/API
+checks remain user-run. No inference credits consumed by assistant tests.

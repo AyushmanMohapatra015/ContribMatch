@@ -1,18 +1,21 @@
 """FastAPI entry point: uvicorn contribmatch.main:app."""
 import sqlite3
+import asyncio
 from contextlib import asynccontextmanager
 from threading import Lock
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from contribmatch.api import admin, search, profiles, recommend
+from contribmatch.api import admin, search, profiles, recommend, agent
+from contribmatch.agent.provider import get_chat_model
+from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
 
 
-def create_app(settings: Settings | None = None, *, encoder=None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, encoder=None, model_factory=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         config = settings or Settings()
@@ -25,6 +28,9 @@ def create_app(settings: Settings | None = None, *, encoder=None) -> FastAPI:
         app.state.settings = config
         app.state.encoder = encoder if encoder is not None else EmbeddingService()
         app.state.search_lock = Lock()
+        app.state.agent_gate = asyncio.Lock()
+        app.state.agent_model_factory = model_factory or get_chat_model
+        app.state.agent_tools = AgentTools(config.database_path, app.state.encoder, lock=app.state.search_lock)
         yield
 
     app = FastAPI(title='ContribMatch', version='0.1.0', lifespan=lifespan,
@@ -33,6 +39,7 @@ def create_app(settings: Settings | None = None, *, encoder=None) -> FastAPI:
     app.include_router(search.router, prefix='/api/v1', tags=['search'])
     app.include_router(profiles.router, prefix='/api/v1', tags=['profiles'])
     app.include_router(recommend.router, prefix='/api/v1', tags=['recommendations'])
+    app.include_router(agent.router, prefix='/api/v1', tags=['agent'])
 
     @app.exception_handler(sqlite3.Error)
     async def database_error(request: Request, exc: sqlite3.Error):

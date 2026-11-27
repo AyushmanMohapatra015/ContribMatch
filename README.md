@@ -269,3 +269,34 @@ providers does not establish that Google's free-tier quota caused the failure.
 Offline protocol tests inject an HTTP mock into the actual adapter and execute
 a tool roundtrip through LangGraph. Install the nebius extra to run them locally;
 CI installs both provider extras. No real API keys are used by automated tests.
+
+## Agent HTTP API (T11)
+
+`POST /api/v1/agent/chat` accepts `message` and optional `profile_id`. It is
+**disabled by default**. In the server terminal, set `AGENT_ENABLED=true` plus
+process variables `LLM_PROVIDER`, `LLM_MODEL`, and the matching API key, then
+restart Uvicorn. These provider variables must be in the server process;
+setting them in a different terminal does not affect an already-running server.
+No model requests happen during startup or health checks.
+
+The API returns `thread_id` (a per-turn identifier), `memory_enabled=false`,
+`response` (summary, recommendations, tools_used, citations), `agent_status`
+(success/partial), and `failure_codes`. Passing `thread_id` in a request is
+rejected until memory is implemented. Missing profiles return 404, invalid
+inputs 422, concurrent turns 429, and disabled/setup/failed agent turns 503.
+Partial turns with a valid profile attempt local recommendation fallback;
+fully successful turns return tool-grounded prose, not fabricated structured
+recommendations. Local fallback writes normal recommendation history.
+
+One turn is allowed at a time per process, with five tool calls, a 30-second
+async deadline and provider limits described above. These are usage controls,
+not currency caps. Keep the server on 127.0.0.1 with one worker; no authentication,
+per-user quota or public-host billing protection is implemented. Health's
+`llm_available=false` remains conservative: no live-provider readiness probe is
+performed, and it must not be interpreted as proof that configured keys fail.
+
+The CLI now reports missing optional dependencies separately from configuration
+errors. Missing `langchain_openai` caused the observed Nebius setup failure;
+that invocation never reached inference. The dependency was subsequently
+installed and its mocked HTTP protocol roundtrip passed. Real Nebius inference
+and API verification remain pending user execution.
