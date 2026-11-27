@@ -152,3 +152,14 @@ the terminal containing provider variables and AGENT_ENABLED=true for live test.
 No paid calls were made by the assistant. Live Nebius verification pending.
 
 Live Nebius CLI completed with one explain_match call and no failure codes; T11 HTTP returned 200 success. PR #8 merged after four green CI jobs. Follow-up fix distinguishes local IDs from GitHub issue numbers and exposes unknown difficulty. Prompt compliance still requires live/evaluation verification. Next master-plan task: T12 minimal UI.
+
+## T12 update
+
+PR #9 four CI jobs passed. Minimal local FastAPI UI added on feat/minimal-web-ui:
+profile creation, recommendation cards, search modes and credit-acknowledged
+agent form. 57 offline tests pass; JavaScript syntax check passes. Browser
+verified keyword search (10 real results) and manual-profile recommendations
+(10 results, new local profile ID 2) using agent-disabled preview on port 8001.
+No paid calls. Enabled agent UI/mobile/GitHub-username browser flows pending.
+User found Nebius budget option; confirm enforcement vs alerts before relying
+on it. Next: T13 reliability and remaining UI checks, then deployment/evaluation.

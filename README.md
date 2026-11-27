@@ -300,3 +300,25 @@ errors. Missing `langchain_openai` caused the observed Nebius setup failure;
 that invocation never reached inference. The dependency was subsequently
 installed and its mocked HTTP protocol roundtrip passed. Real Nebius inference
 and API verification remain pending user execution.
+
+## Minimal web UI (T12)
+
+Start the existing Uvicorn command and open http://127.0.0.1:8000/.
+The responsive page supports GitHub/manual profile creation, personalized
+recommendations, keyword/semantic/hybrid search, and a separate agent form.
+Agent submission requires credit acknowledgement and explicit server opt-in;
+loading the page, searching and creating profiles do not make LLM requests.
+Model cold start can delay the first profile/search request. UI results show
+GitHub numbers, source links, and ranking scores without percentage claims.
+Issue text is rendered as text, never injected HTML; no external JS/fonts/CDNs.
+
+The page uses the same API contracts. Partial agent responses are displayed
+alongside any local fallback recommendations. Profiles last in page memory
+until reload; persisted profile records remain in SQLite. Conversation memory
+is still off. There are no automatic agent retries, background agent requests,
+or credential inputs. The UI is local-only until authentication is implemented.
+
+Browser verification: real keyword search and manual-profile recommendations
+passed against the 752-issue index with AGENT_ENABLED=false. No paid calls were
+made. Enabled agent UI, mobile viewport and live GitHub-username UI walkthroughs
+remain pending; API behavior is separately covered by offline tests.
