@@ -11,11 +11,11 @@ from contribmatch.services.search import SearchService
 
 
 class AgentTools:
-    def __init__(self, database_path, encoder, *, github_factory=GitHubClient):
+    def __init__(self, database_path, encoder, *, github_factory=GitHubClient, lock=None):
         self.path, self.encoder = database_path, encoder
         self.github_factory = github_factory
         self._cache = {}
-        self._lock = Lock()
+        self._lock = lock if lock is not None else Lock()
 
     async def search_issues(self, query: str, limit: int = 5):
         if not 1 <= limit <= 10 or not query.strip() or len(query) > 2000:

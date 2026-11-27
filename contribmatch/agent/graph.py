@@ -19,6 +19,7 @@ class AgentResult(BaseModel):
     failure_codes: list[str] = Field(default_factory=list)
     exception_type: str | None = None
     exception_origin: str | None = None
+    tools_used: list[str] = Field(default_factory=list)
 
 
 class State(TypedDict):
@@ -78,7 +79,7 @@ def build_graph(model, tools):
                     value = {'error': 'Tool unavailable, invalid arguments, or record not found'}
                     partial = True
                     errors.append('tool_failed')
-            messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id']))
+            messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id'], name=call['name']))
         return {'messages': messages, 'calls': calls, 'partial': partial, 'errors': errors}
 
     def route(state):
@@ -129,4 +130,6 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
     return AgentResult(answer=content, citations=observed, tool_calls=latest['calls'],
                        agent_status='partial' if latest['partial'] else 'complete',
                        failure_codes=sorted(set(latest['errors'])),
-                       exception_type=exception_type, exception_origin=exception_origin)
+                       exception_type=exception_type, exception_origin=exception_origin,
+                       tools_used=list(dict.fromkeys(m.name for m in latest['messages']
+                           if isinstance(m, ToolMessage) and m.name)))

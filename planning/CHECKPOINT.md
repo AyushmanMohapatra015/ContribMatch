@@ -138,3 +138,15 @@ optional package (one local test skipped until installed), and live gate needs
 user key/model/balance confirmation. CI installs extras for protocol testing.
 Resume: inspect Nebius PR CI, user installs nebius extra and provides model ID
 (no key in chat), run offline protocol test, then one live explain_match test.
+
+## T11 update
+
+PR #7 adapter CI passed and was merged. Nebius live attempt stopped before
+inference because langchain_openai was absent; not a quota problem. CLI setup
+messages improved. Dependency became installed during this turn; 55 offline
+tests pass with none skipped, including actual adapter mock HTTP roundtrip.
+T11 opt-in single-turn API implemented on feat/agent-chat-api with disabled
+by default behavior, per-process concurrency guard, safe failures and local
+profile fallback. Memory explicitly deferred. User must restart the server in
+the terminal containing provider variables and AGENT_ENABLED=true for live test.
+No paid calls were made by the assistant. Live Nebius verification pending.

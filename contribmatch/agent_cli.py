@@ -18,8 +18,13 @@ def main():
         tools = build_tools(AgentTools(args.path, EmbeddingService()))
         result = asyncio.run(run_agent(get_chat_model(), tools, args.prompt))
         print(result.model_dump_json(indent=2))
+    except ModuleNotFoundError as exc:
+        package = {'langchain_openai': 'nebius', 'langchain_google_genai': 'agent',
+                   'langchain_core': 'nebius', 'langgraph': 'nebius'}.get(exc.name)
+        hint = f'Run: python -m pip install -e ".[{package}]"' if package else 'Reinstall the selected provider extra.'
+        parser.exit(1, f'Missing optional dependency. {hint}\n')
     except (ImportError, ValueError):
-        parser.exit(1, 'Install the selected provider extra (agent or nebius), then configure LLM_PROVIDER, LLM_MODEL and its API key locally.\n')
+        parser.exit(1, 'Provider configuration or dependency compatibility error. Verify LLM_PROVIDER, LLM_MODEL and its matching API key.\n')
 
 
 if __name__ == '__main__':
