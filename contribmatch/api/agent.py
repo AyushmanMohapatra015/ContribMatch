@@ -73,7 +73,7 @@ async def chat(payload: ChatInput, request: Request):
                 failure_codes=result.failure_codes)
             if result.agent_status == 'complete':
                 return body
-        except (ImportError, ValueError):
+        except Exception:
             body = ChatResponse(thread_id=thread_id, response={'summary':'Agent provider is not configured or installed.',
                 'recommendations':[], 'tools_used':[], 'citations':[]}, agent_status='partial',
                 failure_codes=['provider_setup_error'])
@@ -83,8 +83,14 @@ async def chat(payload: ChatInput, request: Request):
                 return []
             db = connect(app.state.settings.database_path)
             try:
-                with app.state.search_lock:
+                # A timed-out inference thread may still hold the encoder lock.
+                # Never queue fallback indefinitely behind that abandoned work.
+                if not app.state.search_lock.acquire(blocking=False):
+                    return []
+                try:
                     return recommend(db, app.state.encoder, profile['id'], limit=5)['recommendations']
+                finally:
+                    app.state.search_lock.release()
             except (ValueError, LookupError):
                 return []
             finally:

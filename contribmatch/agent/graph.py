@@ -59,6 +59,10 @@ def build_graph(model, tools):
 
     async def model_node(state):
         message = await bound.ainvoke([SystemMessage(content=SYSTEM), *state['messages']])
+        if getattr(message, 'invalid_tool_calls', []):
+            raise ValueError('Malformed provider tool arguments')
+        if len(getattr(message, 'tool_calls', [])) > 5:
+            raise ValueError('Provider tool batch exceeds budget')
         return {'messages': [message]}
 
     async def tool_node(state):

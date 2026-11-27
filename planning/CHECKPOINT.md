@@ -163,3 +163,17 @@ verified keyword search (10 real results) and manual-profile recommendations
 No paid calls. Enabled agent UI/mobile/GitHub-username browser flows pending.
 User found Nebius budget option; confirm enforcement vs alerts before relying
 on it. Next: T13 reliability and remaining UI checks, then deployment/evaluation.
+
+## T13 reliability update
+
+PR #10 initially had log-only conflicts and no CI; reconciled with main and
+pushed 5ebf882 to trigger checks. T13 on fix/reliability-edge-cases (stacked on
+UI until its checks finish). 64 tests pass; JS syntax passes. Added cached
+profile warning fallback, no-public-signal handling, no-vector model-free search,
+accurate fallback method, per-item snapshot timestamps, malformed-call guards,
+provider construction fallback, nonblocking busy-encoder fallback and UI timeout.
+See docs/reliability.md for deliberate deviations and unresolved limits.
+No paid calls. Next: deployment/memory verification and evaluation; remaining
+mobile/enabled-agent UI checks should accompany polish.
+
+PR #10 subsequently passed all four CI jobs and was squash-merged. Reliability branch reconciled with main, preserving T13 additions over identical UI content.

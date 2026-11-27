@@ -25,6 +25,11 @@ class SearchService:
             raise ValueError('Query must be at most 2000 characters')
         if not query.strip():
             return []
+        if mode != 'keyword' and not self.db.execute('SELECT rowid FROM issue_vectors LIMIT 1').fetchone():
+            if mode == 'semantic':
+                return []
+            # Empty vector index must not force a model download/load to use FTS.
+            mode = 'keyword'
         fts_query = literal_query(query)
         # Fail explicitly rather than silently compare different embedding spaces.
         if mode != 'keyword':
@@ -49,7 +54,7 @@ class SearchService:
           SELECT COALESCE(v.issue_id,f.issue_id) AS id,v.distance,
             COALESCE(1.0/(60+v.n),0)+COALESCE(1.0/(60+f.n),0) AS rrf_score
           FROM v FULL OUTER JOIN f ON v.issue_id=f.issue_id
-        ) SELECT i.id,i.title,i.html_url,i.labels,i.number,i.body,i.updated_at,r.full_name AS repository,r.language,
+        ) SELECT i.id,i.title,i.html_url,i.labels,i.number,i.body,i.updated_at,i.indexed_at,r.full_name AS repository,r.language,
           fused.rrf_score,fused.distance AS vector_distance
           FROM fused JOIN issues i ON i.id=fused.id JOIN repositories r ON r.id=i.repo_id
           WHERE i.state='open' AND i.is_pull_request=0
@@ -58,4 +63,4 @@ class SearchService:
         sql = sql.replace('FROM raw_vec\n', 'FROM raw_vec WHERE :use_vec\n')
         params = {'vector': vector, 'vk': candidate_k, 'fk': candidate_k if mode != 'semantic' else 0,
                   'query': fts_query or '""', 'limit': limit, 'use_vec': mode != 'keyword'}
-        return [dict(row) for row in self.db.execute(sql, params)]
+        return [dict(row, retrieval_mode=mode) for row in self.db.execute(sql, params)]
