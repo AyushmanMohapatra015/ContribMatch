@@ -33,8 +33,9 @@ def search(request: Request, q: str = Query(min_length=1, max_length=2000),
                                title=row['title'], snippet=(row['body'] or '')[:300],
                                labels=json.loads(row['labels'] or '[]'), match_score=row['rrf_score'],
                                match_method={'hybrid': 'hybrid_rrf', 'semantic': 'semantic_rrf',
-                                             'keyword': 'keyword_rrf'}[mode],
-                               html_url=row['html_url'], updated_at=row['updated_at']) for row in rows]
+                                             'keyword': 'keyword_rrf'}[row['retrieval_mode']],
+                               html_url=row['html_url'], updated_at=row['updated_at'],
+                               indexed_at=row['indexed_at']) for row in rows]
         return SearchResponse(query=q, results=results, total_results=len(results),
                               search_time_ms=round((time.perf_counter()-start)*1000, 3),
                               index_updated_at=latest)

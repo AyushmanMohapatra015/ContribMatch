@@ -14,6 +14,7 @@ class SearchResult(BaseModel):
     match_method: str
     html_url: str
     updated_at: str
+    indexed_at: str
 
 
 class SearchResponse(BaseModel):
@@ -55,6 +56,7 @@ class ProfileResponse(BaseModel):
     topics: list[str]
     experience_level: str
     profile_summary: str
+    warnings: list[str] = Field(default_factory=list)
 
 
 class RecommendationResult(BaseModel):
@@ -70,6 +72,7 @@ class RecommendationResult(BaseModel):
     explanation: str
     html_url: str
     labels: list[str]
+    indexed_at: str
 
 
 class RecommendationResponse(BaseModel):

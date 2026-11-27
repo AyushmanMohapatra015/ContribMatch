@@ -10,9 +10,16 @@ function githubLink(url, title) {
   return a;
 }
 async function request(path, options={}) {
-  const response = await fetch(path, options);
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(), 90000);
+  try {
+  const response = await fetch(path, {...options, signal:controller.signal});
   let data; try {data = await response.json();} catch {throw new Error('Server returned an unreadable response.');}
   return {ok:response.ok, data, status:response.status};
+  } catch(error) {
+    if(error.name==='AbortError') throw new Error('Request timed out. The server may still be finishing it. Check before retrying, especially for paid agent requests.');
+    throw error;
+  } finally {clearTimeout(timer);}
 }
 function errorText(data) {
   if(Array.isArray(data.detail)) return data.detail.map(item => item.msg).join('; ');
@@ -34,6 +41,8 @@ function renderResults(items, title, personalized=false) {
     const description=item.explanation || item.snippet; if(description) card.append(node('p',description));
     const labels=node('div',undefined,'labels'); for(const label of item.labels || []) labels.append(node('span',label,'tag')); card.append(labels);
     card.append(node('p',`${personalized?'Heuristic match score':'RRF score'}: ${Number(item.match_score).toFixed(4)} · not a probability`,'score'));
+    const fetched=new Date(item.indexed_at);
+    if(!Number.isNaN(fetched.getTime())) card.append(node('p',`${Date.now()-fetched.getTime()>86400000?'Older snapshot · ':''}Fetched ${fetched.toLocaleString()}. Check GitHub for current status.`,'small'));
     const ask=node('button','Ask about this issue','secondary'); ask.type='button'; ask.disabled=!agentEnabled;
     ask.addEventListener('click',()=> {el('message').value=`Use ${profile?'explain_match':'analyze_difficulty'} for local issue_id ${item.issue_id}${profile?` and profile_id ${profile.id}`:''}. Explain the evidence for ${item.repo} GitHub issue #${item.number}, and cite its URL. Do not infer difficulty without evidence.`; el('assistant').scrollIntoView(); el('message').focus();});
     card.append(ask); el('results').append(card);
@@ -45,7 +54,7 @@ el('profile-form').addEventListener('submit',event=> {event.preventDefault(); ta
   const body={experience_level:el('experience').value}; if(username) body.github_username=username; if(skills) body.manual_skills=skills;
   const result=await request('/api/v1/profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!result.ok) throw new Error(errorText(result.data));
-  profile=result.data; el('profile-summary').hidden=false; el('profile-summary').textContent=`Profile ${profile.id}: ${profile.profile_summary}`;
+  profile=result.data; el('profile-summary').hidden=false; el('profile-summary').textContent=`Profile ${profile.id}: ${profile.profile_summary} ${(profile.warnings || []).join(' ')}`;
   const matches=await request(`/api/v1/recommend/${profile.id}?limit=10`); if(!matches.ok) throw new Error(errorText(matches.data));
   renderResults(matches.data.recommendations,'Matches for your profile',true); notice('Profile saved. Recommendations use local embeddings and transparent scoring.');
 });});
@@ -58,6 +67,7 @@ el('agent-submit').disabled=!agentEnabled;
 el('agent-availability').textContent=agentEnabled?'Agent enabled. Sending a question uses your configured LLM provider credits.':'Agent disabled. Restart the local server with AGENT_ENABLED=true and provider credentials to use it.';
 el('agent-form').addEventListener('submit',event=> {event.preventDefault(); if(!agentEnabled) return; task('Assistant is reading tool evidence…',async()=> {
   if(!el('credit-consent').checked) throw new Error('Acknowledge provider credit usage before sending.');
+  el('credit-consent').checked=false;
   const body={message:el('message').value.trim()}; if(profile) body.profile_id=profile.id;
   if(!body.message) throw new Error('Enter a question.');
   const result=await request('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});

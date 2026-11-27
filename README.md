@@ -322,3 +322,12 @@ Browser verification: real keyword search and manual-profile recommendations
 passed against the 752-issue index with AGENT_ENABLED=false. No paid calls were
 made. Enabled agent UI, mobile viewport and live GitHub-username UI walkthroughs
 remain pending; API behavior is separately covered by offline tests.
+
+## Reliability checks (T13)
+
+See [docs/reliability.md](docs/reliability.md) for tested failure handling,
+explicit plan adjustments and remaining limits. Profiles expose warnings when
+cached public signals are used. Search falls back to accurately labeled keyword
+retrieval if no vectors exist. Per-issue fetch timestamps identify old snapshots.
+The browser bounds request waits to 90 seconds and never automatically retries
+paid requests. Server work may continue after browser cancellation.

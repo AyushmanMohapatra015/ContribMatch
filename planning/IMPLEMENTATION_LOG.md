@@ -167,3 +167,14 @@ automatic paid calls. Text-safe rendering, GitHub-only links, CSP and no CDN.
 manual profile/recommendation flow; local profile 2 created, normal history
 stored. First model load was slow but completed. Agent-disabled preview used
 no credits. Responsive CSS present; mobile/paid-agent browser checks pending.
+
+## T13 reliability and edge cases
+
+Resolved PR #10 progress-log merge conflicts; CI started. Implemented six new
+failure integration tests and malformed/excessive tool-call regression; 64 tests
+pass. Search handles absent vectors without a model and reports keyword fallback
+correctly. Rate-limited profiles reuse cached signals with warnings; empty
+public signals ask for manual input. Safe constructor failure and busy encoder
+fallback avoid raw exceptions/unbounded fallback waits. UI waits bound to 90s,
+consent reset at paid submit, source timestamps shown per card. No paid retries
+or calls. Reliability matrix records deferred ranking/UX checks and plan changes.

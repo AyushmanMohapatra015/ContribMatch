@@ -149,3 +149,21 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure_code(RuntimeError('403 PERMISSION_DENIED secret-key')), 'provider_auth_or_permission')
         self.assertEqual(failure_code(RuntimeError('404 NOT_FOUND secret-key')), 'provider_model_not_found')
         self.assertEqual(failure_code(RuntimeError('503 temporary failure')), 'provider_unavailable')
+
+    async def test_malformed_or_excessive_tool_calls_return_partial(self):
+        from langchain_core.messages import AIMessage
+        from contribmatch.agent.graph import run_agent
+        for message in (
+            AIMessage(content='', invalid_tool_calls=[{'name':'bad','args':'{','id':'one','error':'invalid'}]),
+            AIMessage(content='', tool_calls=[{'name':'bad','args':{},'id':str(i)} for i in range(6)]),
+        ):
+            class Model:
+                def bind_tools(self, tools):
+                    return self
+
+                async def ainvoke(self, messages):
+                    return message
+
+            result=await run_agent(Model(),[],'Find issues')
+            self.assertEqual(result.agent_status,'partial')
+            self.assertEqual(result.tool_calls,0)

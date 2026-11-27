@@ -54,6 +54,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None):
         score = sum(components[key]*weight for key, weight in zip(components, (.45,.25,.15,.10,.05)))
         results.append({'issue_id': row['id'], 'repo': candidate['repository'], 'number': row['number'],
                         'title': row['title'], 'html_url': row['html_url'], 'labels': labels,
+                        'indexed_at': row['indexed_at'],
                         'match_score': score, 'score_components': components, 'difficulty': difficulty,
                         'estimated_effort': None,
                         'explanation': f"Repository language: {row['language'] or 'unknown'}. "
