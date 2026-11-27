@@ -124,3 +124,17 @@ T10 optional LangGraph graph and four read-only tools implemented. Agent package
 installation became available during implementation; compiled-graph offline tests
 run without provider keys. Live provider gate remains pending. CLI only; T11 API
 and cross-turn memory are not implemented. Provider/model must be configured.
+
+## Provider checkpoint / Nebius
+
+Google live attempts returned partial, zero tools, agent_execution_failed.
+Root cause is NOT established; do not call it a free-tier failure. Offline
+Google construction/binding succeeds. Safe exception type/origin diagnostics
+were added but user has not yet supplied that updated live output.
+T10 PR #6 merged after four green CI jobs. New feat/nebius-provider isolates
+Nebius ChatOpenAI construction behind existing factory. No retrieval/ranking
+changes. Factory/credential tests pass; actual protocol roundtrip requires
+optional package (one local test skipped until installed), and live gate needs
+user key/model/balance confirmation. CI installs extras for protocol testing.
+Resume: inspect Nebius PR CI, user installs nebius extra and provides model ID
+(no key in chat), run offline protocol test, then one live explain_match test.

@@ -136,3 +136,11 @@ CI installs agent extras so graph tests cannot silently skip there.
 T10 diagnostic fix: partial results now expose safe failure_codes for timeout, provider quota/auth/model/request failures, tool errors and unobserved citations. No raw exception details are returned. 46 tests pass. Actual user failure remains undiagnosed until the new output is supplied.
 
 Further partial diagnosis: offline Gemini construction, tool binding and graph compilation pass with a placeholder key and no API requests. Failure responses now expose exception class and terminal function name, never raw exception text or paths; 46 tests pass. User live output is required to distinguish provider failure from runtime integration errors.
+
+## Nebius adapter
+
+Added optional ChatOpenAI factory branch using documented Token Factory URL,
+explicit model/key, Chat Completions, 1024 output tokens and bounded timeout.
+Google failure remains unresolved; checkpoint retained. Tests: 50 discovered,
+49 pass, one protocol test skipped locally pending optional package installation.
+CI installs both extras to run it. Live Nebius calls not made; no key available.

@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 embeddings = ["sentence-transformers>=3,<6"]
 agent = ["langgraph==1.2.24", "langchain-google-genai>=4,<5"]
+nebius = ["langgraph==1.2.24", "langchain-openai>=1,<2"]
 
 [tool.setuptools.packages.find]
 include = ["contribmatch*"]

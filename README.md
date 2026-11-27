@@ -251,3 +251,21 @@ is untrusted data. The final prose is not yet provider-schema constrained.
 Offline tests execute the real compiled graph against scripted models, without
 API keys. Live model tool calling and structured-output capability still need
 account-level verification. See the [LangGraph quickstart](https://docs.langchain.com/oss/python/langgraph/quickstart).
+
+## Nebius provider adapter
+
+Install `python -m pip install -e ".[nebius]"` using the project interpreter.
+Set process variables `LLM_PROVIDER=nebius`, `LLM_MODEL` to the exact tool-capable
+serverless model ID from your Nebius playground code, and `NEBIUS_API_KEY`.
+Run the same `contribmatch.agent_cli` command. Do not reuse a Gemini model ID.
+The CLI does not load `.env`. The adapter uses Chat Completions at
+`https://api.tokenfactory.nebius.com/v1/`, with zero automatic retries and a
+20-second request timeout. Tokens are capped at 1024 per response.
+No automatic cross-provider fallback or dedicated infrastructure is created.
+Model-specific tool calling and credit eligibility require live verification.
+Google's partial failure is unresolved and remains checkpointed; switching
+providers does not establish that Google's free-tier quota caused the failure.
+
+Offline protocol tests inject an HTTP mock into the actual adapter and execute
+a tool roundtrip through LangGraph. Install the nebius extra to run them locally;
+CI installs both provider extras. No real API keys are used by automated tests.
