@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ContribMatch · Find your next contribution</title>
+  <link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>
+</head>
+<body data-agent-enabled="__AGENT_ENABLED__">
+  <header><a class="brand" href="/">Contrib<span>Match</span></a><nav><a href="#discover">Discover</a><a href="#assistant">Assistant</a><a href="/docs">API docs</a></nav></header>
+  <main>
+    <section class="hero"><p class="eyebrow">OPEN SOURCE, WITH DIRECTION</p><h1>Your skills.<br>Your next contribution.</h1><p class="intro">Find issues worth exploring, with transparent ranking and evidence you can inspect.</p><p id="index-status" class="index-status" aria-live="polite">Checking the local issue index…</p></section>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <div class="workspace" id="discover">
+      <aside>
+        <section class="panel"><p class="eyebrow">YOUR STARTING POINT</p><h2>Build your profile</h2><p>Use public GitHub signals, describe your skills, or combine both.</p>
+          <form id="profile-form">
+            <label for="username">GitHub username <span>(optional)</span></label><input id="username" name="username" placeholder="octocat" maxlength="39" autocomplete="off" pattern="[A-Za-z0-9-]{1,39}">
+            <label for="skills">Skills & interests <span>(optional)</span></label><textarea id="skills" name="skills" rows="4" maxlength="2000" placeholder="Python, FastAPI, testing. Interested in developer tools."></textarea>
+            <label for="experience">Experience</label><select id="experience"><option value="beginner">Beginner</option><option value="intermediate" selected>Intermediate</option><option value="advanced">Advanced</option></select>
+            <button type="submit">Find my matches</button>
+          </form>
+          <p class="small">No LLM credits used. GitHub lookups use API quota. Repository languages are signals, not proof of expertise.</p>
+          <div id="profile-summary" class="profile-summary" hidden></div>
+        </section>
+      </aside>
+      <section class="results-area"><div class="section-heading"><div><p class="eyebrow">EXPLORE THE INDEX</p><h2 id="results-heading">Find an issue that fits</h2></div><span id="result-count" class="tag">Ready to explore</span></div>
+        <form id="search-form" class="search-form"><label class="sr-only" for="query">Search issues</label><input id="query" required maxlength="2000" placeholder="Try “Python testing”"><label class="sr-only" for="mode">Search mode</label><select id="mode"><option value="hybrid">Hybrid</option><option value="semantic">Semantic</option><option value="keyword">Keyword</option></select><button type="submit">Search</button></form>
+        <p class="small">Search works without a profile. Keyword mode also works without the embedding model.</p>
+        <div id="results" aria-live="polite"><div class="empty"><h3>A useful place to begin</h3><p>Create a profile for personalized matches, or search for a topic you care about.</p></div></div>
+      </section>
+    </div>
+    <section class="panel assistant" id="assistant"><div><p class="eyebrow">LOOK CLOSER</p><h2>Ask about an issue</h2><p>Get tool-grounded evidence. Each request is a separate turn; conversation memory is off.</p></div>
+      <p id="agent-availability" class="small"></p>
+      <form id="agent-form"><label for="message">Your question</label><textarea id="message" required maxlength="3500" rows="3" placeholder="Select “Ask about this issue” on a result, or ask for issue evidence."></textarea><label class="consent"><input id="credit-consent" type="checkbox" required> I understand this request uses LLM provider credits.</label><button id="agent-submit" type="submit">Ask assistant · uses credits</button></form>
+      <div id="agent-answer" aria-live="polite" hidden></div>
+    </section>
+    <footer>Local development preview · Scores are ranking signals, not success probabilities. Issue data is a snapshot.<br><a href="/docs">Inspect the API</a></footer>
+  </main>
+</body></html>

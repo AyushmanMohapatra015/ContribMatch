@@ -157,3 +157,13 @@ provider protocol test and API success/failure/no-spend guards. Live model/API
 checks remain user-run. No inference credits consumed by assistant tests.
 
 Live verification passed for CLI and T11. Observed generated text confused local ID 513 with GitHub #41761 and inferred difficulty from core label. Added explicit GitHub number/repo/difficulty evidence and prompt rules; regression fixture uses unequal IDs. No further paid calls made.
+
+## T12 minimal web UI
+
+Implemented packaged static HTML/CSS/JS at /, profiles, recommendation/search
+cards and agent form. Credit consent required, disabled agent respected, no
+automatic paid calls. Text-safe rendering, GitHub-only links, CSP and no CDN.
+57 tests pass, node --check passes. Browser tested real keyword results and
+manual profile/recommendation flow; local profile 2 created, normal history
+stored. First model load was slow but completed. Agent-disabled preview used
+no credits. Responsive CSS present; mobile/paid-agent browser checks pending.

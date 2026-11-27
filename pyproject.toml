@@ -25,4 +25,4 @@ nebius = ["langgraph==1.2.24", "langchain-openai>=1,<2"]
 include = ["contribmatch*"]
 
 [tool.setuptools.package-data]
-contribmatch = ["*.sql"]
+contribmatch = ["*.sql", "templates/*.html", "static/*.css", "static/*.js"]
