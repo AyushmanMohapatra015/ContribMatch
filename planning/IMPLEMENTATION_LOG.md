@@ -441,3 +441,33 @@ are ignored under data/browser-v2/. No paid request, dependency install, model
 download, database migration or reindex. See docs/discovery-ui.md and browser-smoke.md.
 Next: V2-11 final container memory gates; deployment remains user-deferred to the
 end. V2-01/02 human labeling/quality conclusions remain deferred.
+
+
+## V2-11 offline container memory harness - 2026-11-28
+
+Prepared on feat/v2-container-memory-gate, stacked on PR #27 (all four CI jobs
+passed). V2-11 is NOT complete: image build and 2 GiB/512 MiB measurements are
+user-run long tasks. Deployment remains deferred to the end; no tier selected.
+Added compose.memory.yaml as a separate contribmatch-memory-v2 project with no
+ports/network, one CPU/worker, no extra swap, read-only benchmark scripts and
+separate copied DBs. Production entry point/default agent setting unchanged.
+Benchmark factory imports Gemini/Nebius integrations but injects only a local
+fake chat model; real LangGraph/tool evidence, session ownership, budget ledger
+and follow-up memory are exercised with real cached embeddings. Workload adds
+filtered search/recommendation checks. Benchmark status marker and Docker network
+checks prevent accidental dispatch to a normal paid-provider server.
+Report helper retains image ID, source commit, health/OOM/cgroup evidence and
+writes failures too. PASS requires full offline workload, healthy/living state,
+zero OOM/swap and at least 12.5% headroom; missing evidence is UNVERIFIED.
+141 offline tests, SQLite gate, pip check and diff check pass. Docker Compose
+validated both cap configurations without builds/startups. no-mistakes executable
+remains unavailable; normal checks and PR CI used. No live provider or image build.
+Prepared fresh WAL-safe expanded-corpus copies, each 3685 stored issues:
+data/v2-memory/2g-01/contribmatch.db and data/v2-memory/512m-01/contribmatch.db.
+These destinations exist now; do not repeat backup into them. User commands and
+limits: docs/v2-container-memory.md. Original DBs preserved. User should build
+once, run 2 GiB and send report, then run 512 MiB only after 2 GiB passes. Capture
+logs/diagnostics on failures; never overwrite report files or prune the caches.
+Historical memory results are marked v1 only; V2 verdict pending. Live-provider
+transport/tracing and hosted hardware are outside this offline gate. Human
+labels/quality decisions and deployment remain deferred.

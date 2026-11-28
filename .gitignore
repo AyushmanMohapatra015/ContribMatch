@@ -29,3 +29,4 @@ Thumbs.db
 data/evaluation*/
 .venv-bench/
 data/browser-v2/
+data/v2-memory/

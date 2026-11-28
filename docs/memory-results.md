@@ -1,3 +1,17 @@
+# Container memory evidence
+
+## V2-11 status — measurements pending
+
+The V2 offline benchmark harness is prepared and tested; the final image build
+and 2 GiB / 512 MiB workload runs are assigned to the user as long commands.
+Two fresh expanded-corpus snapshots (3,685 stored issues each) are prepared.
+No V2 capacity verdict or Render tier is claimed. See
+[v2 container runbook](v2-container-memory.md) for exact commands and scope.
+The benchmark imports real provider integrations and exercises a fake local
+agent; live-provider transport and hosted behavior remain unverified.
+
+The measurements below are historical v1 evidence only.
+
 # Local Docker memory gate â€” 2026-11-28
 
 Image: `sha256:84e328a431b5ed821ad4e3caba255ff7e5625e96c7b4927b239b62b5da3ae34a`.

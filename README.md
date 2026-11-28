@@ -373,3 +373,10 @@ See [architecture](docs/architecture.md), [browser smoke checks](docs/browser-sm
 and [restricted deployment preparation](docs/deployment.md). Deployment is deferred
 until local acceptance is complete. Optional restricted-demo mode is a shared
 reviewer gate, not individual-user privacy or production authentication.
+
+
+V2-11 container memory verification uses a separate offline fake-agent Compose
+project with real local embeddings and provider SDK imports. The harness is
+ready; user-run image build and both cap measurements remain pending. Historical
+v1 memory results do not select a V2 hosting tier. See
+[V2 container commands](docs/v2-container-memory.md). Deployment stays deferred.
