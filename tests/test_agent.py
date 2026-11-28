@@ -114,7 +114,8 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
                 return AIMessage(content='',tool_calls=[{'name':'missing','args':{},'id':'one'}])
 
         result = await run_agent(Loop(),[],'Find issues')
-        self.assertEqual(result.tool_calls,5)
+        self.assertEqual(result.tool_calls,4)
+        self.assertEqual(result.model_calls,4)
         self.assertEqual(result.agent_status,'partial')
 
         class Broken(Loop):

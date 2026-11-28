@@ -1,5 +1,8 @@
 """Opt-in, single-turn agent API. Keep bound to localhost until authentication exists."""
 from uuid import uuid4
+import json
+import logging
+import time
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -7,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.agent.graph import run_agent
+from contribmatch.agent.budget import BudgetExhausted, BudgetUnavailable
 from contribmatch.agent.tools import build_tools
 from contribmatch.database import connect
 from contribmatch.services.profile import get_profile
@@ -14,6 +18,7 @@ from contribmatch.services.recommend import recommend
 from contribmatch.sessions import session_id
 
 router = APIRouter()
+logger = logging.getLogger('contribmatch.agent')
 
 
 class ChatInput(BaseModel):
@@ -64,6 +69,21 @@ async def chat(payload: ChatInput, request: Request):
         prompt = payload.message
         if profile:
             prompt += f"\nSelected profile_id: {profile['id']}. Use tools for its evidence."
+        config = app.state.settings
+        try:
+            reservation = await run_in_threadpool(app.state.agent_budget.reserve,
+                provider=config.llm_provider, model=config.llm_model,
+                input_rate=config.agent_input_usd_per_million,
+                output_rate=config.agent_output_usd_per_million,
+                daily_usd=config.agent_daily_usd_limit,total_usd=config.agent_total_usd_limit,
+                daily_requests=config.agent_daily_request_limit,
+                total_requests=config.agent_total_request_limit)
+        except BudgetUnavailable:
+            raise HTTPException(503, 'Agent spending controls are not configured') from None
+        except BudgetExhausted:
+            raise HTTPException(429, 'Agent daily or total allowance exhausted') from None
+        result = None
+        started = time.monotonic()
         try:
             model = app.state.agent_model_factory()
             result = await run_agent(model, build_tools(app.state.agent_tools.scoped(session_id(request))), prompt)
@@ -78,6 +98,20 @@ async def chat(payload: ChatInput, request: Request):
             body = ChatResponse(thread_id=thread_id, response={'summary':'Agent provider is not configured or installed.',
                 'recommendations':[], 'tools_used':[], 'citations':[]}, agent_status='partial',
                 failure_codes=['provider_setup_error'])
+        finally:
+            await run_in_threadpool(app.state.agent_budget.settle, reservation,
+                complete=result is not None and result.agent_status == 'complete',
+                input_tokens=result.input_tokens if result else None,
+                output_tokens=result.output_tokens if result else None)
+            logger.info(json.dumps({'request_id':thread_id,'route':'/api/v1/agent/chat',
+                'status':'complete' if result and result.agent_status == 'complete' else 'partial',
+                'latency_ms':round((time.monotonic()-started)*1000,1),
+                'model_calls':result.model_calls if result else 0,
+                'tool_calls':result.tool_calls if result else 0,
+                'input_tokens':result.input_tokens if result else None,
+                'output_tokens':result.output_tokens if result else None,
+                'exception_type':result.exception_type if result else None,
+                'exception_origin':result.exception_origin if result else None}))
 
         def fallback():
             if profile is None:

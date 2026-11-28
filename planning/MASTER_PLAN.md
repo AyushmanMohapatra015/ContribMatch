@@ -1850,5 +1850,20 @@ Implemented session-scoped profile/cache/recommendation/tool access, schema3,
 expiry/reset, safe hosted configuration and bounded process-local IP request
 quotas. Verified107 offline tests, real-schema migration rollback/preservation,
 real expanded-corpus backup migration with unchanged vectors and browser smoke.
+
+### V2-07 local execution update — 2026-11-28
+
+Schema v4 and HTTP agent spending allowance are implemented. SQLite reserves the
+configured worst-case four-model-call cost before provider construction, limits
+daily/lifetime USD and request count, and refunds only complete calls with valid
+token usage. Missing/invalid usage, failures and crashes remain fully charged.
+Model turns are capped at four, tools at five, generation at 1,024 tokens, and
+local message representations at 12,000 UTF-8 bytes before dispatch. The latter
+is not a tokenizer-accurate provider hard stop. Sanitized agent metadata logs are
+in place; LangSmith content tracing and Gemini live diagnosis remain deferred.
+113 offline tests passed; PR/CI state is tracked in planning/CHECKPOINT.md.
+The controls do not cover agent_cli, other key users, different databases or
+provider-side charges. Keep public paid agent disabled until billing and hosting
+gates are verified. See docs/agent-spend-controls.md.
 See docs/sessions.md and planning/CHECKPOINT.md. Hosted verification and persistent
 spending controls are separate remaining gates; multi-turn memory is not started.

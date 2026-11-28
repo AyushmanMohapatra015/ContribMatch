@@ -391,3 +391,19 @@ Do not repeat backup into the existing migration-check path. Older profiles are
 not adopted by a new anonymous browser; create an owned profile through the API.
 Production stays PyTorch; V2-01/02 labels/quality remain deferred. Next: V2-07
 persistent provider budget reservations before dispatch, with conservative usage.
+
+## V2-07 provider spending controls — 2026-11-28
+
+Implemented on feat/provider-spend-controls, stacked on V2-06. Schema v4 creates a
+persistent SQLite `provider_budget_ledger`; before constructing a paid model the
+HTTP agent atomically reserves worst-case four-turn cost against UTC daily/lifetime
+USD and request limits. Positive prices for the selected model and explicit
+allowances are required; otherwise the agent returns 503. Insufficient allowance
+returns 429. Complete runs with valid usage refund; failures, missing usage and
+crashes retain the full reservation. Model turns<=4, tools<=5, output<=1024;
+local input representation bounded by UTF-8 bytes, with provider serialization
+uncertainty documented. Sanitized agent metadata logging added; LangSmith stays
+off for browser content. No paid provider call, billing change, or reindex.
+113 offline tests passed including atomic concurrency, restart, migration and API
+fail-closed checks. PR/CI status follows after push. Gemini diagnostic is separately
+deferred; it is not a release blocker. User-deferred eval labels/deployment remain.

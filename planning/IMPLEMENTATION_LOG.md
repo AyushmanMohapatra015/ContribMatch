@@ -361,3 +361,16 @@ SQLite and dependency gates passed. Real expanded corpus BACKUP v2->v3 preserved
 counts and vector bytes; original/evaluation databases untouched. No paid calls or
 new dependencies. Docs include operator-hosted flags and request-quota limitations;
 public paid usage is not enabled and spending controls remain V2-07.
+
+## V2-07 persistent provider allowance — 2026-11-28
+
+Added schema v4 ledger, atomic pre-dispatch reservations and conservative
+reconciliation, configured USD rates/day/lifetime and request quotas, four-model
+turn ceiling, local input size guard and 1024-token provider output caps. The
+HTTP agent now fails closed before provider construction for absent/insufficient
+allowance. SQLite ledger survives restart and simultaneous workers. Agent logs
+contain only request ID, state, latency, counts and sanitized exception metadata.
+CLI calls and other API-key users remain outside the ledger; provider-side hard
+stop and hosted validation remain required before public paid access. Added
+docs/agent-spend-controls.md and offline regression tests; 113 tests pass. No
+provider call, download, reindex or production database migration was made.

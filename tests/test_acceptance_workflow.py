@@ -573,7 +573,10 @@ class AcceptanceWorkflowTests(unittest.TestCase):
         # Restart with v2 encoder before reindexing issues or refreshing v1 profiles.
         with TestClient(
             create_app(
-                Settings(database_path=db_path, agent_enabled=True, session_secret='acceptance-test-secret-32-characters', _env_file=None),
+                Settings(database_path=db_path, agent_enabled=True, session_secret='acceptance-test-secret-32-characters',
+                         llm_provider='test',llm_model='fake',agent_input_usd_per_million='1',
+                         agent_output_usd_per_million='1',agent_daily_usd_limit='1',agent_total_usd_limit='2',
+                         agent_daily_request_limit=10,agent_total_request_limit=20,_env_file=None),
                 encoder=v2_encoder,
                 model_factory=lambda: (_ for _ in ()).throw(RuntimeError('internal-secret-token')),
             )

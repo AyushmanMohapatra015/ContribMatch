@@ -236,7 +236,7 @@ class SessionInfrastructureTests(unittest.TestCase):
             db.execute("INSERT INTO eval_labels(profile_id,issue_id,relevance,labeler,created_at) VALUES(7,1,2,'human','now')")
         vector=db.execute('SELECT embedding FROM profile_vectors WHERE rowid=7').fetchone()[0]
         initialize(db)
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
         self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0],1)
         self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
         self.assertIsNone(db.execute('SELECT owner_session_id FROM developer_profiles WHERE id=7').fetchone()[0])

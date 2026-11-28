@@ -23,7 +23,11 @@ class ReliabilityTests(unittest.TestCase):
         self.path=Path(folder.name)/'test.db'
         self.encoder=Encoder()
         self.client=self.enterContext(TestClient(create_app(Settings(
-            database_path=self.path,agent_enabled=True,_env_file=None),encoder=self.encoder)))
+            database_path=self.path,agent_enabled=True,llm_provider='test',llm_model='fake',
+            agent_input_usd_per_million='1',agent_output_usd_per_million='1',
+            agent_daily_usd_limit='1',agent_total_usd_limit='2',
+            agent_daily_request_limit=10,agent_total_request_limit=20,
+            _env_file=None),encoder=self.encoder)))
 
     def test_empty_vector_index_does_not_load_model(self):
         db=connect(self.path)

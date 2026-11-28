@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from contribmatch.api import admin, search, profiles, recommend, agent, ui
 from contribmatch.agent.provider import get_chat_model
+from contribmatch.agent.budget import BudgetLedger
 from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
@@ -39,7 +40,9 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
         app.state.encoder = encoder if encoder is not None else EmbeddingService()
         app.state.search_lock = Lock()
         app.state.agent_gate = asyncio.Lock()
-        app.state.agent_model_factory = model_factory or get_chat_model
+        app.state.agent_budget = BudgetLedger(config.database_path)
+        app.state.agent_model_factory = model_factory or (
+            lambda: get_chat_model(config.llm_provider, config.llm_model))
         app.state.agent_tools = AgentTools(config.database_path, app.state.encoder, lock=app.state.search_lock)
         yield
 

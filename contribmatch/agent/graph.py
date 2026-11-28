@@ -9,6 +9,7 @@ from typing import Annotated, TypedDict
 from pydantic import BaseModel, Field
 
 from contribmatch.agent.prompts import SYSTEM
+from contribmatch.agent.budget import MAX_INPUT_TOKENS, MAX_MODEL_CALLS
 
 
 class AgentResult(BaseModel):
@@ -20,6 +21,9 @@ class AgentResult(BaseModel):
     exception_type: str | None = None
     exception_origin: str | None = None
     tools_used: list[str] = Field(default_factory=list)
+    model_calls: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class State(TypedDict):
@@ -27,6 +31,10 @@ class State(TypedDict):
     calls: int
     partial: bool
     errors: list[str]
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    usage_complete: bool
 
 
 def failure_code(exc):
@@ -58,12 +66,28 @@ def build_graph(model, tools):
     by_name = {tool.name: tool for tool in tools}
 
     async def model_node(state):
-        message = await bound.ainvoke([SystemMessage(content=SYSTEM), *state['messages']])
+        messages = [SystemMessage(content=SYSTEM), *state['messages']]
+        # UTF-8 size is a conservative local bound for text inputs; provider
+        # serialization may add tokens, so reservations still use worst case.
+        if sum(len(str(item).encode('utf-8')) for item in messages) > MAX_INPUT_TOKENS:
+            raise ValueError('Agent context exceeds input allowance')
+        message = await bound.ainvoke(messages)
         if getattr(message, 'invalid_tool_calls', []):
             raise ValueError('Malformed provider tool arguments')
         if len(getattr(message, 'tool_calls', [])) > 5:
             raise ValueError('Provider tool batch exceeds budget')
-        return {'messages': [message]}
+        usage = getattr(message, 'usage_metadata', None) or {}
+        in_tokens, out_tokens = usage.get('input_tokens'), usage.get('output_tokens')
+        complete = (isinstance(in_tokens, int) and isinstance(out_tokens, int)
+                    and 0 < in_tokens <= MAX_INPUT_TOKENS and 0 <= out_tokens <= 1024)
+        if isinstance(in_tokens, int) and in_tokens > MAX_INPUT_TOKENS:
+            raise ValueError('Provider input usage exceeds allowance')
+        if isinstance(out_tokens, int) and out_tokens > 1024:
+            raise ValueError('Provider output usage exceeds allowance')
+        return {'messages': [message], 'model_calls': state['model_calls'] + 1,
+                'input_tokens': state['input_tokens'] + in_tokens if complete else state['input_tokens'],
+                'output_tokens': state['output_tokens'] + out_tokens if complete else state['output_tokens'],
+                'usage_complete': state['usage_complete'] and complete}
 
     async def tool_node(state):
         messages, calls, partial = [], state['calls'], state['partial']
@@ -94,7 +118,7 @@ def build_graph(model, tools):
     graph.add_node('tools', tool_node)
     graph.add_edge(START, 'model')
     graph.add_conditional_edges('model', route)
-    graph.add_conditional_edges('tools', lambda s: END if s['calls'] >= 5 else 'model')
+    graph.add_conditional_edges('tools', lambda s: END if s['calls'] >= 5 or s['model_calls'] >= MAX_MODEL_CALLS else 'model')
     return graph.compile()
 
 
@@ -103,7 +127,9 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
 
     if not prompt.strip() or len(prompt) > 4000:
         raise ValueError('Prompt must contain 1 to 4000 characters')
-    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False, 'errors': []}
+    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False,
+             'errors': [], 'model_calls': 0, 'input_tokens': 0, 'output_tokens': 0,
+             'usage_complete': True}
     latest = state
     exception_type = exception_origin = None
     try:
@@ -136,4 +162,7 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
                        failure_codes=sorted(set(latest['errors'])),
                        exception_type=exception_type, exception_origin=exception_origin,
                        tools_used=list(dict.fromkeys(m.name for m in latest['messages']
-                           if isinstance(m, ToolMessage) and m.name)))
+                           if isinstance(m, ToolMessage) and m.name)),
+                       model_calls=latest['model_calls'],
+                       input_tokens=latest['input_tokens'] if latest['usage_complete'] and not latest['partial'] else None,
+                       output_tokens=latest['output_tokens'] if latest['usage_complete'] and not latest['partial'] else None)

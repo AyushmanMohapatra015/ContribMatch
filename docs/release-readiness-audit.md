@@ -41,7 +41,8 @@ The user has explicitly deferred deployment until the local MVP is finished.
 
 ## V2-06 implementation supersedes the original ownership finding
 
-Session-bound profiles, recommendation access and agent tools are now implemented
-locally with expiry/reset and bounded per-IP quotas. See docs/sessions.md for the
-migration and privacy boundary. Hosted verification and persistent spend controls
-remain outstanding; unrestricted public operation is not claimed ready.
+Session-bound profiles, recommendation access and agent tools are implemented
+locally with expiry/reset and bounded per-IP quotas. V2-07 adds a persistent
+SQLite allowance for HTTP agent calls; see docs/sessions.md and
+docs/agent-spend-controls.md. Hosted verification and provider-side billing
+behavior remain outstanding; unrestricted public operation is not claimed ready.
