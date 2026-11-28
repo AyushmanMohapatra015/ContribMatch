@@ -1,7 +1,7 @@
 # V2-11 isolated container memory gate
 
 The V2 2 GiB offline gate passed on 2026-11-28 (904.63 MiB peak). The 512 MiB
-measurement remains pending. Historical v1 results do not establish V2 capacity,
+measurement completed the workload but failed the headroom gate. Historical v1 results do not establish V2 capacity,
 and no hosting tier is selected here. Deployment remains deferred.
 
 `compose.memory.yaml` uses a separate Compose project, no published ports,
@@ -41,7 +41,7 @@ streaming, retries or tracing overhead. This is a local offline gate, not a full
 production-capacity or latency guarantee. The second cap may benefit from host
 filesystem cache despite a fresh process and separate database copy.
 
-## Prepare fresh copies
+## Prepare fresh copies (historical first-run paths)
 
 The current session already prepared these two verified copies from
 `data/corpus-v2.db`, each with 3,685 stored issues:
@@ -49,7 +49,10 @@ The current session already prepared these two verified copies from
 - `data/v2-memory/2g-01/contribmatch.db`
 - `data/v2-memory/512m-01/contribmatch.db`
 
-Keep them for this run; do not repeat the backup into an existing destination.
+Both first runs are complete and their report files now exist. Preserve them.
+Do not repeat the backup or report commands into those destinations. The command
+blocks below reproduce the first run; for any repeat, change the directory and
+report paths together to fresh suffixes.
 For later independent runs, use new suffixes (for example `2g-02`, `512m-02`)
 and run the WAL-safe backup helper with those fresh destination paths. Match
 `CONTRIBMATCH_MEMORY_RUN` to the chosen directory. Startup migrates each copy

@@ -1,3 +1,8 @@
+> Historical MVP audit. For current V2 status use
+> [the release checklist](final-acceptance-checklist.md). The original ownership,
+> single-turn and shared-profile descriptions below are superseded by V2
+> session ownership, spend controls and bounded conversation memory.
+
 # Reviewed MVP readiness audit
 
 Primary-agent review of Agent 2's draft, 2026-11-28. The original draft remains

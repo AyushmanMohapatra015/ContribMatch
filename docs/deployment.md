@@ -13,8 +13,8 @@ Use a single Docker web service from the tested commit. Set:
 - LANGSMITH_TRACING=false
 - HF_HUB_OFFLINE=1
 
-Use HTTPS and sign in with username `demo` and the configured password. All
-reviewers share profile access; use synthetic/public demo profiles, never upload
+Use HTTPS and sign in with username `demo` and the configured password. The shared password gates entry; V2 sessions additionally scope profile access.
+Use synthetic/public demo profiles, never upload
 the original personal database. Health path: `/api/v1/health`, intentionally
 unauthenticated and limited to aggregate status. Keep provider keys unset.
 
@@ -22,7 +22,8 @@ Attach persistent storage at /data; only files under the mount persist. Verify
 uid 10001 can create/write the SQLite file on the mounted volume; do not assume
 image-time chown applies to a runtime mount. Keep one worker/instance. Select
 memory using measured agent-disabled workloads and host startup behavior; the
-512MiB local result does not establish cloud suitability.
+V2 512 MiB workload failed its headroom gate. The 2 GiB offline run passed,
+but does not establish hosted capacity or account pricing. See memory-results.md.
 
 After startup, use the host service shell to initialize/ingest a public demo
 index and embed it using repository CLI instructions. Disk access is needed at

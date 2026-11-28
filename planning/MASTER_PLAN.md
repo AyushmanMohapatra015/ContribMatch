@@ -1989,3 +1989,27 @@ checks and PR CI provide validation.
 
 Validation: 141 offline tests passed; SQLite gate, pip check and git diff check
 passed. Local Edge passed all three browser modes. Remote CI follows in PR.
+
+
+## V2-11 measured capacity and V2-13 release evidence - 2026-11-28
+
+PR #29 all six checks PASS (four foundation, Linux Chromium, Windows Edge).
+Reviewed 512m-01 report: full workload completed, healthy, zero OOM/swap, but
+headroom gate FAIL. Peak 536879104 bytes (512.008 MiB), memory.events max=12627;
+no 512 MiB capacity approval. Same tested image as the 2 GiB passing run.
+Keep current PyTorch runtime; 2 GiB is the passing local reference, not a hosted
+capacity guarantee or paid tier selection. No new benchmark/build is needed now.
+
+V2-13 documentation reconciles stale README implementation/ownership/sync/live
+provider/memory statements, current release checklist, historical audit notice,
+measured memory table and deployment caveats. docs/evaluation-report.md records
+36 fresh dev pairs, 0 rated, and distinguishes fixed-pool reranking from future
+expanded retrieval evaluation. Human labels/ablations/final sample remain deferred;
+no metrics or independent quality gain fabricated. Hosted verification and final
+demo remain open. Current V2 live-provider browser success also remains pending.
+
+Local Playwright Chromium is optional when every smoke mode uses --channel
+msedge. Cleanup command documented, not run automatically: playwright uninstall
+for .venv-browser (no --all); Edge and CI browsers are unaffected. This may remove
+other downloaded Playwright browser assets used by that installation too.
+No runtime change, LLM request, deployment, model download or DB/label edits.

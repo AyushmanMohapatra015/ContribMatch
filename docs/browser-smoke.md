@@ -89,3 +89,23 @@ Only synthetic desktop/mobile PNGs are uploaded, retained for seven days.
 The existing four-job API/unit-test matrix remains separate. This CI does not
 verify live-provider UI success, real-model quality or hosted HTTPS behavior;
 those remain pending with deferred evaluation/deployment work.
+
+
+## Optional local browser cleanup
+
+Installed Edge works with `--channel msedge` for baseline, `--check-enabled-agent`
+and `--check-v2-ui` modes. Downloaded Chromium is not required for those runs,
+the application, or Docker. CI installs its own browser on its runner.
+
+To remove the browser downloads associated with this Playwright installation:
+
+```powershell
+.\.venv-browser\Scripts\python.exe -m playwright uninstall
+```
+
+The Playwright CLI may also remove its downloaded Firefox/WebKit/FFmpeg assets
+if present and unused by another installation. Do not use `--all`, which targets
+other Playwright installations too. This does not uninstall installed Edge or
+the Python browser-test environment. Other projects sharing this installation's
+browser downloads may need to reinstall them. To restore Chromium later:
+`python -m playwright install chromium` using the browser-test interpreter.
