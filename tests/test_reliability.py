@@ -47,12 +47,9 @@ class ReliabilityTests(unittest.TestCase):
                 'github_username':'octocat','manual_skills':'Python'}).status_code,200)
 
     def test_rate_limit_uses_cached_signals_with_warning(self):
-        db=connect(self.path)
-        try:
-            save_profile(db,self.encoder,signals={'github_username':'octocat','display_name':'Octocat',
-                'languages':{'Python':1},'topics':[]})
-        finally:
-            db.close()
+        with patch('contribmatch.api.profiles.github_signals',new=AsyncMock(return_value={
+            'github_username':'octocat','display_name':'Octocat','languages':{'Python':1},'topics':[]})):
+            self.assertEqual(self.client.post('/api/v1/profiles',json={'github_username':'octocat'}).status_code,200)
         with patch('contribmatch.api.profiles.github_signals',new=AsyncMock(side_effect=GitHubRateLimitError(60))):
             result=self.client.post('/api/v1/profiles',json={'github_username':'OCTOCAT'})
             self.assertEqual(result.status_code,200,result.text)
@@ -75,11 +72,7 @@ class ReliabilityTests(unittest.TestCase):
         self.assertNotIn('private credential',result.text)
 
     def test_busy_encoder_does_not_block_agent_fallback(self):
-        db=connect(self.path)
-        try:
-            save_profile(db,self.encoder,manual_skills='Python')
-        finally:
-            db.close()
+        self.assertEqual(self.client.post('/api/v1/profiles',json={'manual_skills':'Python'}).status_code,200)
         self.client.app.state.agent_model_factory=lambda: (_ for _ in ()).throw(ValueError('setup'))
         lock=self.client.app.state.search_lock
         lock.acquire()

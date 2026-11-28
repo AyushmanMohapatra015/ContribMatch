@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request
 from contribmatch.database import connect
 from contribmatch.models.schemas import RecommendationResponse
 from contribmatch.services.recommend import recommend
+from contribmatch.sessions import session_id
 
 router = APIRouter()
 
@@ -14,7 +15,8 @@ def recommendations(request: Request, profile_id: int = Path(gt=0),
     try:
         with request.app.state.search_lock:
             try:
-                return recommend(db, request.app.state.encoder, profile_id, limit)
+                return recommend(db, request.app.state.encoder, profile_id, limit,
+                                 owner_session_id=session_id(request))
             except LookupError:
                 raise HTTPException(404, 'Profile not found') from None
             except ValueError:

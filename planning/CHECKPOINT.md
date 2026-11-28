@@ -366,3 +366,28 @@ ONNX, not passed. Final deployment image/corpus must still be memory-tested.
 Next independent task: V2-06 session identity/ownership before any multi-turn work;
 V2-01 human labels and V2-02 measured ranking remain deferred at user request.
 No further long installs/benchmarks are needed now.
+
+## V2-06 session ownership — 2026-11-28
+
+Implemented on feat/session-profile-ownership after PR #22's four green CI jobs.
+Schema v3 adds signed anonymous sessions and per-session GitHub profile uniqueness.
+Web profile/cache/recommendation/agent routes and model tool arguments enforce
+owner scope; legacy unowned profiles preserved for local CLI/eval but HTTP404.
+Cookie forgery/expiry returns401 and clears it; rolling7-day idle/30-day max TTL,
+reset cascade, secure hosted settings, same-origin mutations and bounded per-IP
+request windows implemented. Limits are per-process request quotas, NOT financial
+caps; V2-07 remains next. Browser API clients must keep cookies between requests.
+
+Final local validation:107 tests, four Edge desktop/mobile scenarios, enabled-agent
+consent/partial/fallback (fake provider), SQLite gate, dependency and diff checks.
+Migrated a NEW real-corpus backup at data/session-v3-check/contribmatch.db, v2->v3:
+15repos/3,685issues/3,007vectors/2profiles/15history rows preserved; vectors bit-identical,
+FK check clean. Original corpus/default DBs and frozen evaluations untouched.
+Automatic approval review initially hit a usage limit; retry after user continuation
+succeeded. No paid/GitHub calls. docs/sessions.md explains migration/config/limits.
+
+V2-06 local boundary achieved; hosted security and budget gates are still pending.
+Do not repeat backup into the existing migration-check path. Older profiles are
+not adopted by a new anonymous browser; create an owned profile through the API.
+Production stays PyTorch; V2-01/02 labels/quality remain deferred. Next: V2-07
+persistent provider budget reservations before dispatch, with conservative usage.

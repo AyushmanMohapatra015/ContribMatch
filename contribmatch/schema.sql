@@ -83,9 +83,19 @@ WHEN new.title IS NOT old.title OR new.body IS NOT old.body OR new.labels IS NOT
 END;
 
 -- Developer profiles
+CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    created_at REAL NOT NULL,
+    last_seen_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    absolute_expires_at REAL NOT NULL
+);
+CREATE INDEX idx_sessions_expiry ON sessions(expires_at);
+
 CREATE TABLE developer_profiles (
     id INTEGER PRIMARY KEY,
-    github_username TEXT UNIQUE,      -- NULL if manual entry
+    github_username TEXT COLLATE NOCASE, -- NULL if manual entry
+    owner_session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
     display_name TEXT,
     languages TEXT,                    -- JSON: {"Python": 0.8, "TypeScript": 0.3, ...}
     topics TEXT,                       -- JSON array of interest topics
@@ -93,8 +103,11 @@ CREATE TABLE developer_profiles (
     manual_skills TEXT,                -- free-text skills if no GitHub profile
     profile_summary TEXT,              -- generated summary for embedding
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    UNIQUE(owner_session_id, github_username)
 );
+CREATE UNIQUE INDEX idx_legacy_profile_username ON developer_profiles(github_username) WHERE owner_session_id IS NULL;
+CREATE INDEX idx_profile_owner ON developer_profiles(owner_session_id);
 
 CREATE TABLE profile_embeddings (
     profile_id INTEGER PRIMARY KEY REFERENCES developer_profiles(id),
@@ -138,7 +151,9 @@ CREATE INDEX idx_issues_updated ON issues(updated_at);
 CREATE INDEX idx_issues_github_id ON issues(github_id);
 CREATE INDEX idx_recommendations_profile ON recommendations(profile_id);
 CREATE INDEX idx_eval_labels_profile ON eval_labels(profile_id);
-CREATE TRIGGER profiles_ad AFTER DELETE ON developer_profiles BEGIN
+CREATE TRIGGER profiles_ad BEFORE DELETE ON developer_profiles BEGIN
+ DELETE FROM recommendations WHERE profile_id=old.id;
+ DELETE FROM eval_labels WHERE profile_id=old.id;
  DELETE FROM profile_vectors WHERE rowid=old.id;
  DELETE FROM profile_embeddings WHERE profile_id=old.id;
 END;

@@ -17,3 +17,10 @@
 
 A local MVP and a hosted release have different completion gates. No live URL,
 production readiness, or independently validated ranking gain is claimed.
+
+## V2-06 verification — 2026-11-28
+
+107 offline tests, all4 Edge scenarios and enabled-agent consent/partial/fallback
+passed with fake provider. Session ownership, reset/expiry, quotas and v2/v3 schema
+preservation verified. Real expanded-corpus migration was tested on a NEW copy;
+original DB/evaluations untouched. Hosted settings/proxy/security remain unverified.

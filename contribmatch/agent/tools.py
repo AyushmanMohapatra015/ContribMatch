@@ -1,5 +1,6 @@
 """Read-only tool implementations, testable without LangGraph or a provider."""
 import asyncio
+import copy
 import json
 import time
 from threading import Lock
@@ -16,6 +17,14 @@ class AgentTools:
         self.github_factory = github_factory
         self._cache = {}
         self._lock = lock if lock is not None else Lock()
+        self._authorized_owner = None
+
+    def scoped(self, owner_session_id):
+        if not owner_session_id:
+            raise ValueError('Web tools require a session owner')
+        scoped = copy.copy(self)
+        scoped._authorized_owner = owner_session_id
+        return scoped
 
     async def search_issues(self, query: str, limit: int = 5):
         if not 1 <= limit <= 10 or not query.strip() or len(query) > 2000:
@@ -52,7 +61,7 @@ class AgentTools:
             raise ValueError('IDs must be positive')
         db = connect(self.path)
         try:
-            profile = get_profile(db, profile_id)
+            profile = get_profile(db, profile_id,owner_session_id=self._authorized_owner)
             row = db.execute('''SELECT i.title,i.labels,i.html_url,i.number,r.full_name,r.language FROM issues i
               JOIN repositories r ON r.id=i.repo_id WHERE i.id=?''', (issue_id,)).fetchone()
             if row is None:

@@ -41,3 +41,12 @@ Official references checked 2026-11-28:
 
 Hosting execution, billing selection, mounted-volume permissions and restart
 verification are PENDING. No native Render authentication feature is assumed.
+
+## V2-06 session ownership
+
+The shared-demo gate remains available, with the paid agent disabled in restricted
+mode. Anonymous per-session ownership now additionally protects profiles and
+profile-based recommendations/agent evidence. See docs/sessions.md. Hosted
+operators must set HOSTED_MODE=true, a persistent random SESSION_SECRET of at
+least32 characters, and COOKIE_SECURE=true behind HTTPS before serving real data.
+This does not verify GitHub identity or make paid public access deployment-ready.

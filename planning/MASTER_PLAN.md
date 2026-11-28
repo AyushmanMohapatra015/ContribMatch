@@ -1843,3 +1843,12 @@ win and had higher observed process memory. Retain current PyTorch per the optio
 fallback; do not integrate this backend or start an ONNX Docker trial now. See
 docs/embedding-benchmarks.md for verified values and limitations. ONNX container
 gates were not run; final production deployment memory checks remain required.
+
+### V2-06 local execution status — 2026-11-28
+
+Implemented session-scoped profile/cache/recommendation/tool access, schema3,
+expiry/reset, safe hosted configuration and bounded process-local IP request
+quotas. Verified107 offline tests, real-schema migration rollback/preservation,
+real expanded-corpus backup migration with unchanged vectors and browser smoke.
+See docs/sessions.md and planning/CHECKPOINT.md. Hosted verification and persistent
+spending controls are separate remaining gates; multi-turn memory is not started.

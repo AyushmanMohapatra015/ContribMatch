@@ -6,7 +6,7 @@ import random
 from datetime import datetime, timezone
 from pathlib import Path
 
-from contribmatch.database import connect
+from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
 from contribmatch.services.profile import save_profile
 from contribmatch.services.recommend import recommend
@@ -44,6 +44,7 @@ def prepare(source, folder, encoder, *, pool_size=30, dev_only=False, seed=42,
     finally:
         db.close()
     try:
+        initialize(snapshot)
         count=snapshot.execute('SELECT count(*) FROM issue_vectors').fetchone()[0]
         if not 30 <= count <= 1000:
             raise ValueError('This bounded evaluation requires 30..1000 indexed issues')

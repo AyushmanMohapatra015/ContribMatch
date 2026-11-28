@@ -344,3 +344,20 @@ sequential load timings explicitly qualified. Recorded results and source hashes
 without committing generated text/vector/model artifacts. No ONNX Docker trial,
 production encoder change, new model, reindex or model-quality claim. Optional
 V2-05 fallback exercised; final production Docker memory validation still pending.
+
+## V2-06 session identity and ownership — 2026-11-28
+
+Added schema v3 migration (v1/v2 supported) preserving legacy data/vectors with
+transactional FK validation/rollback, session records, owner-scoped usernames and
+cleanup triggers. Signed cookie lifecycle, same-origin checks, bounded IP limits,
+request-scoped agent tools and owned cached-profile fallback prevent cross-user
+reads/overwrites. Trusted CLI/evaluation remains unscoped; eval migrates copies only.
+Adjusted acceptance tests to retain owner cookie/secret across restarts, rather
+than granting new anonymous clients ownership. New HTTP/real-schema tests cover
+foreign/cache/tool denial, forged cookies, idle/max expiry, reset isolation and
+cleanup, quota capacity, storage errors, hosted cookies and migration preservation.
+107 offline tests, four Edge browser scenarios, fake-provider consent/fallback,
+SQLite and dependency gates passed. Real expanded corpus BACKUP v2->v3 preserved
+counts and vector bytes; original/evaluation databases untouched. No paid calls or
+new dependencies. Docs include operator-hosted flags and request-quota limitations;
+public paid usage is not enabled and spending controls remain V2-07.

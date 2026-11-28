@@ -55,7 +55,7 @@ class ActionabilityTests(unittest.TestCase):
                 try:
                     store_repository(db,repository(),[issue()])
                     index_issues(db,Encoder())
-                    profile=save_profile(db,Encoder(),manual_skills='Python testing')
+                    profile=client.post('/api/v1/profiles',json={'manual_skills':'Python testing'}).json()
                     response=client.get(f"/api/v1/recommend/{profile['id']}")
                     self.assertEqual(response.status_code,200,response.text)
                     first=response.json()['recommendations'][0]

@@ -38,3 +38,10 @@ The four opt-in Edge browser scenarios passed locally. Verify real GitHub-profil
 browser flows separately if those are included in release claims. Final hosting,
 persistent disk permissions, restart persistence and billing remain unverified.
 The user has explicitly deferred deployment until the local MVP is finished.
+
+## V2-06 implementation supersedes the original ownership finding
+
+Session-bound profiles, recommendation access and agent tools are now implemented
+locally with expiry/reset and bounded per-IP quotas. See docs/sessions.md for the
+migration and privacy boundary. Hosted verification and persistent spend controls
+remain outstanding; unrestricted public operation is not claimed ready.

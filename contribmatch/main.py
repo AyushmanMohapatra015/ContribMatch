@@ -18,6 +18,7 @@ from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
+from contribmatch.sessions import SessionStore, RateLimiter, session_boundary
 
 
 def create_app(settings: Settings | None = None, *, encoder=None, model_factory=None) -> FastAPI:
@@ -31,6 +32,10 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
         finally:
             db.close()
         app.state.settings = config
+        app.state.sessions = SessionStore(config.database_path,
+            config.session_secret.get_secret_value() if config.session_secret else secrets.token_urlsafe(48))
+        app.state.sessions.prune()
+        app.state.rate_limiter = RateLimiter()
         app.state.encoder = encoder if encoder is not None else EmbeddingService()
         app.state.search_lock = Lock()
         app.state.agent_gate = asyncio.Lock()
@@ -40,6 +45,8 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
 
     app = FastAPI(title='ContribMatch', version='0.1.0', lifespan=lifespan,
                   description='Open-source issue search. RRF scores are not match probabilities.')
+    # Register before demo access so shared demo authentication remains the outer gate.
+    app.middleware('http')(session_boundary)
 
     @app.middleware('http')
     async def demo_access(request: Request, call_next):

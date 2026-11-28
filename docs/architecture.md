@@ -35,3 +35,11 @@ See [evaluation](evaluation.md), [browser checks](browser-smoke.md),
 [acceptance coverage](acceptance-workflow-tests.md), [memory evidence](memory-results.md)
 and [deployment preparation](deployment.md). Human-independent quality validation
 and cloud deployment remain pending.
+
+## V2-06 session boundary
+
+Browser profiles, recommendations and agent profile evidence are session-owned
+with signed cookies and reset/expiry. Offline CLI/evaluation is an explicitly
+trusted local boundary. See docs/sessions.md for schema migration and deployment
+settings. Per-IP limits are process-local request quotas; persistent provider
+spending reservations remain V2-07. No unrestricted public release is implied.

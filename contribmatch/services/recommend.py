@@ -16,8 +16,8 @@ def is_meta_issue(title):
 
 
 def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None,
-              record_history=True, exclude_meta=True):
-    profile = get_profile(db, profile_id)
+              record_history=True, exclude_meta=True, owner_session_id=None):
+    profile = get_profile(db, profile_id,owner_session_id=owner_session_id)
     stored = db.execute('''SELECT v.embedding,e.model_name FROM profile_vectors v
       JOIN profile_embeddings e ON e.profile_id=v.rowid WHERE v.rowid=?''', (profile_id,)).fetchone()
     if stored is None or stored['model_name'] != encoder.model_name:
