@@ -447,3 +447,30 @@ No paid-provider call, install, download, database migration or reindex required
 See docs/repository-context.md for boundaries and remaining prompt-injection
 limitations. Next: V2-10 UI filters, score factors, data-flow notice and browser
 thread continuity. Human evaluation and deployment remain user-deferred.
+
+
+## V2-10 discovery UI and conversation continuity — 2026-11-28
+
+Implemented on feat/discovery-ui-filters, stacked on PR #26 (four CI jobs passed).
+Shared language/max_age_days/unassigned_only/good_first_issue_only filters apply
+before keyword/semantic channel candidate limits and recommendation pool cap.
+Filtered vectors use exact cosine over eligible local rows; unfiltered service
+retrieval and heuristic weights are retained. HTTP search uses a fixed 1000-wide
+candidate window and offset paging (up to 1000 fused results); recommendation
+paging covers the existing up-to-50 pool. Responses expose offset/has_more and
+snapshot badges; score weights now come from the ranking service.
+UI includes filter controls, ten-row pages, weighted meters, snapshot labels,
+loading indicator, per-session sample clones, data/privacy notice and reset.
+Browser chat carries thread_id in page memory; new/profile-changed/reloaded or
+expired conversations clear continuity, with fresh credit consent on every send
+and no automatic paid retries. Reset calls the real session deletion endpoint.
+135 offline tests passed, SQLite gate/pip check/diff check passed. Edge desktop/
+mobile baseline (four scenarios), real HTTP partial/fallback fake-provider check,
+and new v2 filter/pagination/meter/loading/clone/privacy/chat/reset scenario all
+passed. Chat-success/expiry browser responses are HTTP stubs; API/graph memory
+has separate fake-model tests. No live-provider success or quality gain claimed.
+Desktop/mobile screenshots inspected; cramped mobile header corrected. Screenshots
+are ignored under data/browser-v2/. No paid request, dependency install, model
+download, database migration or reindex. See docs/discovery-ui.md and browser-smoke.md.
+Next: V2-11 final container memory gates; deployment remains user-deferred to the
+end. V2-01/02 human labeling/quality conclusions remain deferred.

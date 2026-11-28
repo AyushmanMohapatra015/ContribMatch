@@ -7,6 +7,10 @@ from datetime import datetime, timezone
 
 from contribmatch.services.profile import get_profile
 from contribmatch.services.search import SearchService
+from contribmatch.services.filters import IssueFilters
+
+SCORE_WEIGHTS = {'cosine': .45, 'skill_overlap': .25, 'difficulty_match': .15,
+                 'recency': .10, 'engagement': .05}
 
 
 def is_meta_issue(title):
@@ -16,7 +20,10 @@ def is_meta_issue(title):
 
 
 def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None,
-              record_history=True, exclude_meta=True, owner_session_id=None):
+              record_history=True, exclude_meta=True, owner_session_id=None, filters=None, offset=0):
+    filters = filters or IssueFilters()
+    now = now or datetime.now(timezone.utc)
+    predicate, filter_params = filters.sql(now)
     profile = get_profile(db, profile_id,owner_session_id=owner_session_id)
     stored = db.execute('''SELECT v.embedding,e.model_name FROM profile_vectors v
       JOIN profile_embeddings e ON e.profile_id=v.rowid WHERE v.rowid=?''', (profile_id,)).fetchone()
@@ -35,7 +42,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
         count = db.execute('SELECT count(*) FROM issue_vectors').fetchone()[0]
         k = min(max(count,50),1000)
         candidates = SearchService(db, ProfileEncoder()).search(profile['profile_summary'][:2000],
-                                                              limit=k, candidate_k=k)
+                                                              limit=k, candidate_k=k, filters=filters, now=now)
         if exclude_meta:
             candidates = [item for item in candidates if not is_meta_issue(item['title'])]
         candidates = candidates[:50]
@@ -48,7 +55,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
     for candidate in candidates:
         row = db.execute('''SELECT i.*,r.language,r.full_name,v.embedding FROM issues i
           JOIN repositories r ON r.id=i.repo_id JOIN issue_vectors v ON v.rowid=i.id
-          WHERE i.id=? AND i.state='open' AND i.is_pull_request=0''', (candidate['id'],)).fetchone()
+          WHERE i.id=:issue_id AND ''' + predicate, dict(filter_params, issue_id=candidate['id'])).fetchone()
         if row is None:
             continue
         if exclude_meta and is_meta_issue(row['title']):
@@ -69,25 +76,28 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
         engagement = (0.5 + 0.5*min(row['comments_count'] or 0, 5)/5)/(1+len(assigned))
         components = {'cosine': max(0.0, min(1.0, cosine)), 'skill_overlap': overlap,
                       'difficulty_match': difficulty_score, 'recency': recency, 'engagement': engagement}
-        score = sum(components[key]*weight for key, weight in zip(components, (.45,.25,.15,.10,.05)))
+        score = sum(components[key]*weight for key, weight in SCORE_WEIGHTS.items())
         results.append({'issue_id': row['id'], 'repo': row['full_name'], 'number': row['number'],
                         'title': row['title'], 'html_url': row['html_url'], 'labels': labels,
                         'indexed_at': row['indexed_at'],
                         'updated_at': row['updated_at'],
+                        'language': row['language'],
                         'freshness_bucket': 'active' if age <= 30 else 'quiet' if age <= 90 else 'stale',
                         'assignee_count': len(assigned),
                         'comments_count': row['comments_count'] or 0,
-                        'match_score': score, 'score_components': components, 'difficulty': difficulty,
+                        'match_score': score, 'score_components': components,
+                        'score_weights': dict(SCORE_WEIGHTS), 'difficulty': difficulty,
                         'estimated_effort': None,
                         'explanation': f"Repository language: {row['language'] or 'unknown'}. "
                         f"Explicit overlapping skills/labels: {', '.join(sorted(skills & requirements)) or 'none'}. "
                         'Ranking also uses semantic similarity, label-based difficulty, recency and availability.'})
     results.sort(key=lambda item: (-item['match_score'], item['issue_id']))
-    ranked = [dict(item, rank=rank) for rank,item in enumerate(results[:limit],1)]
+    ranked = [dict(item, rank=rank) for rank,item in enumerate(results[offset:offset+limit],offset+1)]
     generated = now.isoformat()
     if record_history:
         with db:
             for item in ranked:
                 db.execute('''INSERT INTO recommendations(profile_id,issue_id,score,rank,explanation,created_at)
                   VALUES(?,?,?,?,?,?)''', (profile_id,item['issue_id'],item['match_score'],item['rank'],item['explanation'],generated))
-    return {'profile': profile, 'recommendations': ranked, 'generated_at': generated}
+    return {'profile': profile, 'recommendations': ranked, 'generated_at': generated,
+            'offset': offset, 'has_more': offset+limit < len(results)}

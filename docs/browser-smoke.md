@@ -51,3 +51,23 @@ It does not test generated success content from a live paid provider.
 The real GitHub-username UI path also passed separately against the rebuilt
 container with the cached CPU model and copied database; that online check is
 not part of the offline harness.
+
+
+## V2-10 discovery and browser chat continuity
+
+Using the existing browser environment and installed Edge requires no download:
+
+```powershell
+.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --check-v2-ui --channel msedge
+```
+
+This opt-in scenario uses actual local search/profile/recommendation/session APIs
+with synthetic data and fake embeddings. It verifies all four filter controls,
+pagination, weighted meters, cloned profile samples, loading controls, privacy
+text, and reset. Chat HTTP responses are stubbed to test exact thread continuity,
+profile changes, expiry without automatic retry, consent reset, and escaped text.
+The server provider factory is never invoked in this scenario. Existing
+`--check-enabled-agent` still covers the real HTTP 503 partial/fallback path.
+Both passed locally alongside the four baseline desktop/mobile scenarios.
+Ignored screenshots are written to `data/browser-v2/`; they contain synthetic
+data and are local verification artifacts. No live-provider success is claimed.

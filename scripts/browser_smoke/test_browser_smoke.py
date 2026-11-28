@@ -61,7 +61,7 @@ class BackgroundUvicornServer(uvicorn.Server):
         return None
 
 
-def _seed_synthetic_database(db_path: Path, encoder: FakeSmokeEncoder) -> dict:
+def _seed_synthetic_database(db_path: Path, encoder: FakeSmokeEncoder, extra_issues=0) -> dict:
     py_repo = {
         'id': 9101,
         'full_name': 'pallets/pytest-smoke',
@@ -155,6 +155,9 @@ def _seed_synthetic_database(db_path: Path, encoder: FakeSmokeEncoder) -> dict:
         },
     ]
 
+    for index in range(extra_issues):
+        py_issues.append(dict(py_issues[0], id=9300+index, number=300+index,
+                              title=f'Extra python testing case {index}', labels=[{'name':'testing'}]))
     db = connect(db_path)
     try:
         initialize(db)
@@ -164,12 +167,12 @@ def _seed_synthetic_database(db_path: Path, encoder: FakeSmokeEncoder) -> dict:
     finally:
         db.close()
 
-    if indexed['indexed'] != 4:
+    if indexed['indexed'] != 4+extra_issues:
         raise RuntimeError(f'Expected 4 indexed open issues, got {indexed}')
 
     return {
-        'open_count': 4,
-        'recommend_count': 3,
+        'open_count': 4+extra_issues,
+        'recommend_count': 3+extra_issues,
         'py_top_title': 'Add async pytest fixture scoping',
         'py_top_url': 'https://github.com/pallets/pytest-smoke/issues/101',
         'py_second_title': 'Refactor plugin hook discovery',
@@ -186,7 +189,7 @@ def _find_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _wait_for_server(base_url: str, thread: threading.Thread, timeout_s: float = 10.0) -> None:
+def _wait_for_server(base_url: str, thread: threading.Thread, timeout_s: float = 10.0, expected_count=4) -> None:
     deadline = time.monotonic() + timeout_s
     last_error = None
     while time.monotonic() < deadline:
@@ -194,7 +197,7 @@ def _wait_for_server(base_url: str, thread: threading.Thread, timeout_s: float =
             raise RuntimeError('Local Uvicorn server exited before becoming healthy')
         try:
             response = httpx.get(f'{base_url}/api/v1/health', timeout=1.0)
-            if response.status_code == 200 and response.json().get('issues_count') == 4:
+            if response.status_code == 200 and response.json().get('issues_count') == expected_count:
                 return
         except httpx.HTTPError as exc:
             last_error = exc
@@ -203,7 +206,7 @@ def _wait_for_server(base_url: str, thread: threading.Thread, timeout_s: float =
 
 
 @contextmanager
-def start_smoke_server(agent_enabled=False):
+def start_smoke_server(agent_enabled=False, extra_issues=0):
     """Start the real FastAPI app with a temp SQLite DB, fake encoder, and disabled agent."""
     resolved_pkg = Path(contribmatch.__file__).resolve()
     if not resolved_pkg.is_relative_to(REPO_ROOT):
@@ -218,9 +221,13 @@ def start_smoke_server(agent_enabled=False):
 
     with tempfile.TemporaryDirectory(prefix='contribmatch-smoke-') as tmpdir:
         db_path = Path(tmpdir) / 'browser_smoke.db'
-        fixtures = _seed_synthetic_database(db_path, encoder)
+        fixtures = _seed_synthetic_database(db_path, encoder, extra_issues)
         app = create_app(
-            Settings(database_path=db_path, agent_enabled=agent_enabled, _env_file=None),
+            Settings(database_path=db_path, agent_enabled=agent_enabled,
+                llm_provider='offline-test', llm_model='fake',
+                agent_input_usd_per_million='1', agent_output_usd_per_million='1',
+                agent_daily_usd_limit='1', agent_total_usd_limit='2',
+                agent_daily_request_limit=10, agent_total_request_limit=20, _env_file=None),
             encoder=encoder,
             model_factory=recording_factory,
         )
@@ -237,7 +244,7 @@ def start_smoke_server(agent_enabled=False):
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
         try:
-            _wait_for_server(base_url, thread)
+            _wait_for_server(base_url, thread, expected_count=fixtures['open_count'])
             yield base_url, provider_attempts, fixtures
         finally:
             server.should_exit = True
@@ -483,6 +490,129 @@ def run_enabled_agent_smoke():
     print('PASS: enabled-agent consent, issue prompt and partial/fallback UI; fake provider only, zero paid calls')
 
 
+def run_v2_ui_smoke(channel='msedge'):
+    """Real discovery API; controlled chat HTTP responses verify browser continuity."""
+    import json
+    from uuid import uuid4
+    from playwright.sync_api import sync_playwright, expect
+
+    with start_smoke_server(agent_enabled=True, extra_issues=12) as (base_url, attempts, fixtures):
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, channel=channel)
+            try:
+                context = browser.new_context(viewport={'width':1280, 'height':1000})
+                blocked, errors, chat_requests, chat_replies = [], [], [], []
+                _attach_safety_guards(context, base_url, blocked, errors)
+                expire = [False]
+
+                def fake_chat(route):
+                    body = route.request.post_data_json
+                    chat_requests.append(body)
+                    if expire[0]:
+                        expire[0] = False
+                        route.fulfill(status=404, json={'detail':'Thread not found for selected profile'})
+                        return
+                    thread = body.get('thread_id') or str(uuid4())
+                    chat_replies.append(thread)
+                    route.fulfill(json={'thread_id':thread,'memory_enabled':True,'agent_status':'success',
+                        'failure_codes':[], 'response':{'summary':'<script>window.injected=true</script> Snapshot evidence.',
+                        'tools_used':[], 'citations':[], 'recommendations':[]}})
+
+                context.route('**/api/v1/agent/chat', fake_chat)
+                page = context.new_page()
+                page.goto(base_url)
+                expect(page.locator('#privacy')).to_contain_text('SQLite')
+                expect(page.locator('#privacy')).to_contain_text('LangSmith')
+                page.get_by_role('button', name='Try Python testing', exact=True).click()
+                expect(page.locator('#result-count')).to_have_text('10 results')
+                expect(page.locator('#next-page')).to_be_enabled()
+                first_ids = page.locator('#results h3').all_text_contents()
+                page.locator('#next-page').click()
+                expect(page.locator('#page-status')).to_contain_text('Page 2')
+                second_ids = page.locator('#results h3').all_text_contents()
+                assert not set(first_ids).intersection(second_ids)
+                page.locator('#previous-page').click()
+                expect(page.locator('#page-status')).to_contain_text('Page 1')
+                page.get_by_text('Why this score?', exact=True).first.click()
+                expect(page.locator('#results article').first.locator('meter')).to_have_count(5)
+                expect(page.locator('#results article').first).to_contain_text('assignees · snapshot')
+                page.get_by_label('Repository language', exact=True).fill('Rust')
+                page.get_by_label('Unassigned only', exact=True).check()
+                page.get_by_label('Good first issue label only', exact=True).check()
+                page.get_by_role('button', name='Apply filters', exact=True).click()
+                expect(page.locator('#result-count')).to_have_text('1 results')
+                expect(page.locator('#results')).to_contain_text(fixtures['rs_title'])
+                expect(page.locator('#page-status')).to_contain_text('Page 1')
+                expect(page.locator('#next-page')).to_be_disabled()
+                page.get_by_label('Updated within', exact=True).select_option('7')
+                page.get_by_role('button', name='Apply filters', exact=True).click()
+                # Fixed snapshot is older than seven days on the project test date.
+                expect(page.locator('#result-count')).to_have_text('0 results')
+                page.get_by_label('Updated within', exact=True).select_option('')
+                page.get_by_label('Search issues', exact=True).fill('cargo')
+                page.get_by_label('Search mode', exact=True).select_option('keyword')
+                pending = []
+                def hold_search(route):
+                    pending.append(route)
+                page.route('**/api/v1/search?*', hold_search)
+                page.get_by_role('button', name='Search', exact=True).click()
+                expect(page.locator('#busy')).to_be_visible()
+                expect(page.locator('#agent-submit')).to_be_disabled()
+                pending[0].continue_()
+                page.unroute('**/api/v1/search?*', hold_search)
+                expect(page.locator('#results-heading')).to_have_text('Search results')
+                expect(page.locator('#result-count')).to_have_text('1 results')
+
+                def send(message):
+                    page.locator('#message').fill(message)
+                    page.locator('#credit-consent').check()
+                    with page.expect_response(lambda response: '/api/v1/agent/chat' in response.url):
+                        page.locator('#agent-submit').click()
+                    expect(page.locator('#busy')).to_be_hidden()
+
+                send('First question')
+                expect(page.locator('#agent-answer')).to_contain_text('Snapshot evidence.')
+                expect(page.locator('#credit-consent')).not_to_be_checked()
+                send('Follow up')
+                assert 'thread_id' not in chat_requests[0]
+                assert chat_requests[1]['thread_id'] == chat_replies[0]
+                assert chat_requests[1]['profile_id'] == chat_requests[0]['profile_id']
+                old_profile = chat_requests[1]['profile_id']
+                assert page.evaluate('window.injected') is None
+                expect(page.locator('#agent-answer')).to_contain_text('<script>')
+                page.locator('#new-conversation').click()
+                send('Fresh conversation')
+                assert 'thread_id' not in chat_requests[-1]
+                expire[0] = True
+                send('Expired thread')
+                expect(page.locator('#notice')).to_contain_text('Thread not found')
+                assert len(chat_requests) == 4  # No automatic paid retry after expiry.
+                expect(page.locator('#agent-answer')).to_be_hidden()
+                send('After expiry')
+                assert 'thread_id' not in chat_requests[-1]
+                page.get_by_role('button', name='Try Rust tools', exact=True).click()
+                expect(page.locator('#profile-summary')).to_contain_text('Rust, cargo')
+                send('Another profile')
+                assert chat_requests[-1]['profile_id'] != old_profile
+                assert 'thread_id' not in chat_requests[-1]
+
+                output = REPO_ROOT/'data'/'browser-v2'
+                output.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(output/'desktop.png'), full_page=True)
+                page.set_viewport_size({'width':375,'height':812})
+                _assert_no_horizontal_overflow(page, 'v2 mobile controls and results')
+                page.screenshot(path=str(output/'mobile.png'), full_page=True)
+                page.locator('#reset-session').click()
+                expect(page.locator('#notice')).to_contain_text('Session reset')
+                expect(page.locator('#profile-summary')).to_be_hidden()
+                expect(page.locator('#agent-answer')).to_be_hidden()
+                assert page.request.get(f'{base_url}/api/v1/recommend/{old_profile}').status == 404
+                assert not attempts and not blocked and not errors
+            finally:
+                browser.close()
+    print('PASS: v2 filters, pagination, score factors, presets, privacy, chat continuity/expiry/reset; chat HTTP stub, zero paid calls')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -494,9 +624,13 @@ def main() -> int:
                         help='Use an already installed browser instead of downloaded Chromium')
     parser.add_argument('--check-enabled-agent', action='store_true',
                         help='Test consent/fallback using installed Edge and a failing fake provider')
+    parser.add_argument('--check-v2-ui', action='store_true',
+                        help='Test v2 discovery UI and browser chat continuity using stubbed chat HTTP')
     args = parser.parse_args()
     try:
-        if args.check_enabled_agent:
+        if args.check_v2_ui:
+            run_v2_ui_smoke(args.channel or 'msedge')
+        elif args.check_enabled_agent:
             run_enabled_agent_smoke()
         elif args.check_server_only:
             run_server_self_check()

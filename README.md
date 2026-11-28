@@ -169,12 +169,15 @@ lock serializes search to prevent duplicate model loads and concurrent inference
 Use one worker initially: each additional worker would load its own model.
 
 Search accepts `q` (1–2000 characters, not whitespace-only), `limit` (1–100),
-`mode` (keyword/semantic/hybrid), and `state=open`. Other filters are deferred.
+`mode` (keyword/semantic/hybrid), `state=open`, `offset`, and optional
+`language`, `max_age_days`, `unassigned_only`, `good_first_issue_only` filters.
+Recommendation endpoints accept the same filters and pagination. See
+[discovery UI](docs/discovery-ui.md) for candidate windows and snapshot limits.
 `total_results` counts returned results. `match_score` is raw RRF, not a
 percentage. `index_updated_at` is the latest repository fetch timestamp,
 not proof that all vectors are current. Health is a database liveness check,
 not semantic-search readiness; it reports indexed counts and whether a model
-has loaded. The LLM is not implemented and reports unavailable.
+has loaded. LLM availability stays conservative without a live-provider probe.
 Missing models/model mismatch and database failures return HTTP 503; invalid
 parameters return 422. Responses omit internal exception paths.
 
@@ -322,14 +325,18 @@ Issue text is rendered as text, never injected HTML; no external JS/fonts/CDNs.
 
 The page uses the same API contracts. Partial agent responses are displayed
 alongside any local fallback recommendations. Profiles last in page memory
-until reload; persisted profile records remain in SQLite. Conversation memory
-is still off. There are no automatic agent retries, background agent requests,
-or credential inputs. The UI is local-only until authentication is implemented.
+until reload; persisted profile records remain in SQLite. The UI carries
+conversation threads across follow-ups with fresh credit consent for each send.
+Profile changes or New conversation clear browser continuity; Reset my session
+deletes its active database records. There are no automatic agent retries,
+background agent requests, or credential inputs. The Data & Privacy notice
+explains storage, retention and external service flows.
 
-Browser verification: real keyword search and manual-profile recommendations
-passed against the 752-issue index with AGENT_ENABLED=false. No paid calls were
-made. Enabled agent UI, mobile viewport and live GitHub-username UI walkthroughs
-remain pending; API behavior is separately covered by offline tests.
+Browser verification includes Edge desktop/mobile search, profile clones, filters,
+pagination, score factors, loading states and session reset. Chat continuity and
+expiry use controlled HTTP responses; real agent API/graph behavior is tested
+with fake models, and real HTTP partial/fallback UI uses a failing factory.
+No paid calls were made for V2-10. See [browser checks](docs/browser-smoke.md).
 
 ## Reliability checks (T13)
 

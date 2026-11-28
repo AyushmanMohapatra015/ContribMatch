@@ -5,7 +5,9 @@
 same signed session cookie and the same `profile_id` (including `null` for an
 unselected profile). Foreign, unknown, expired and profile-mismatched threads
 return the same 404 before reserving provider allowance or constructing a model.
-The browser UI will send thread continuity in V2-10; API clients can use it now.
+The browser UI now carries thread continuity in page memory (V2-10); API clients
+can send the returned thread ID directly. Reload/profile change/New conversation
+starts fresh browser continuity; Reset my session deletes server records.
 
 Schema v5 adds `agent_threads` and `agent_turns`. Startup migrates supported
 older schemas without reindexing. Only complete successful exchanges are saved:

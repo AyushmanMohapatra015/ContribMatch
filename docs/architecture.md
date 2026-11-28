@@ -50,3 +50,8 @@ Repository context (V2-09) is read-only, limited to public root listings and
 conventional contribution guides, with a 4 KiB text cap and 15-minute cache.
 All model-facing tool evidence is delimited as untrusted, and only source URL
 fields establish citation provenance. See [repository context](repository-context.md).
+
+V2-10 applies shared snapshot filters before channel candidate limits and exposes
+bounded offset pagination. The UI renders server-supplied score weights, session
+profile samples, page-local thread continuity and a storage/sharing notice. See
+[discovery UI](discovery-ui.md) for exact windows and verification limits.
