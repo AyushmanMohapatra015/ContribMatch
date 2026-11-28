@@ -1885,3 +1885,25 @@ provider request, download, reindex, or corpus migration performed. API continui
 is ready; browser continuity belongs to V2-10. V2-01/02 human labels, Gemini live
 diagnosis and deployment remain deferred. Next: V2-09 bounded read-only GitHub
 repository context with strict path validation and untrusted content handling.
+
+
+### V2-09 repository context tool — 2026-11-28
+
+Implemented on feat/repository-context-tool, stacked on PR #25 (all four CI jobs
+passed). Fifth read-only tool get_repo_context reads a public default-branch
+root listing or CONTRIBUTING.md at root/.github/docs. Strict repository/path
+allowlist, public metadata check, no redirects/download URLs/submodule target
+fetches; responses streamed under a 256 KiB decompressed cap. Output text <=4 KiB,
+root <=50 entries, 15-minute successful-result cache capped at 100 entries.
+All tool evidence is escaped inside untrusted_github_content delimiters; only
+source html_url fields authorize citations, excluding links embedded in bodies.
+Context URLs are generated from validated repo/ref/path. System prompt explains
+untrusted guidance and snapshot limits. Existing UI text rendering retained.
+130 offline tests pass, plus SQLite gate, pip check and diff check. Anonymous
+live GitHub smoke: astral-sh/ruff root 758 bytes; guide 4096 bytes (truncated).
+The live check caught double decoding of gzip in the new streaming reader; fixed
+and covered by compressed-response and decompressed-byte-limit regressions.
+No paid-provider call, install, download, database migration or reindex required.
+See docs/repository-context.md for boundaries and remaining prompt-injection
+limitations. Next: V2-10 UI filters, score factors, data-flow notice and browser
+thread continuity. Human evaluation and deployment remain user-deferred.

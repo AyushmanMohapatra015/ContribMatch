@@ -220,9 +220,12 @@ and mocked GitHub data. Model/dependency setup is required before profile POSTs.
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-The agent graph binds four read-only tools: local `search_issues`, tentative
-`analyze_difficulty`, evidence-based `explain_match`, and live GitHub
-`check_issue_status` (cached at most five minutes). Provider creation is isolated
+The agent graph binds five read-only tools: local `search_issues`, tentative
+`analyze_difficulty`, evidence-based `explain_match`, live GitHub
+`check_issue_status` (cached at most five minutes), and `get_repo_context`
+(public root listing or contribution guide, 4 KiB text, 15-minute cache).
+See [repository context](docs/repository-context.md) for allowed paths, source
+citations and untrusted-content handling. Provider creation is isolated
 in `agent/provider.py`. Core search/ranking works without these dependencies.
 
 For an explicit live CLI run, set process environment variables `LLM_PROVIDER`
@@ -233,10 +236,10 @@ and `GEMINI_API_KEY` locally. The CLI does not read `.env`. Never commit keys.
 .\.venv\Scripts\python.exe -m contribmatch.agent_cli "Find Python testing issues and cite their GitHub URLs"
 ```
 
-Runs may consume provider quota. No default model ID is assumed. Other providers
-require a small tested adapter; compatibility is not presumed. Optional LangSmith
-tracing can remain disabled. There is no agent HTTP endpoint until T11 and no
-cross-turn memory in T10. Each CLI invocation is a separate turn.
+Runs may consume provider quota. No default model ID is assumed. Gemini and
+Nebius have provider adapters; other providers require a tested adapter.
+Optional LangSmith tracing can remain disabled. Each CLI invocation is a separate
+turn; the HTTP API described below supports session-owned conversation memory.
 
 The graph allows five actual tool calls and a 30-second async deadline; individual
 provider requests have a 20-second timeout and no provider retries. Tool failures

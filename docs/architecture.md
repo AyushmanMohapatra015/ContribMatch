@@ -16,6 +16,7 @@ flowchart LR
     API --> UI[Packaged browser UI]
     UI --> Agent[Optional bounded LangGraph agent]
     Agent --> Tools[Read-only evidence tools]
+    Tools --> Context[Bounded public GitHub root / contribution guide]
     Agent --> Provider[Optional Gemini / Nebius]
 ```
 
@@ -44,3 +45,8 @@ trusted local boundary. See docs/sessions.md for schema migration and deployment
 settings. Per-IP limits are process-local request quotas; persistent provider
 spending reservations gate HTTP agent calls (V2-07). See
 [conversation memory](agent-memory.md) for V2-08 retention and ownership. No unrestricted public release is implied.
+
+Repository context (V2-09) is read-only, limited to public root listings and
+conventional contribution guides, with a 4 KiB text cap and 15-minute cache.
+All model-facing tool evidence is delimited as untrusted, and only source URL
+fields establish citation provenance. See [repository context](repository-context.md).

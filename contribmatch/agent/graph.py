@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from contribmatch.agent.prompts import SYSTEM
 from contribmatch.agent.budget import MAX_INPUT_TOKENS, MAX_MODEL_CALLS
+from contribmatch.agent.evidence import tool_evidence
 
 
 class AgentResult(BaseModel):
@@ -107,7 +108,9 @@ def build_graph(model, tools):
                     value = {'error': 'Tool unavailable, invalid arguments, or record not found'}
                     partial = True
                     errors.append('tool_failed')
-            messages.append(ToolMessage(content=json.dumps(value), tool_call_id=call['id'], name=call['name']))
+            content, citations = tool_evidence(value)
+            messages.append(ToolMessage(content=content, tool_call_id=call['id'], name=call['name'],
+                                        artifact={'citations': citations}))
         return {'messages': messages, 'calls': calls, 'partial': partial, 'errors': errors}
 
     def route(state):
@@ -152,7 +155,8 @@ async def run_agent(model, tools, prompt: str, *, timeout=30, history=()):
         exception_origin = frames[-1].name if frames else None
         latest = dict(latest, partial=True, errors=[*latest['errors'], failure_code(exc)])
     evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
-    observed = sorted(historical_citations | set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
+    observed = sorted(historical_citations | {url for message in latest['messages']
+        if isinstance(message, ToolMessage) for url in (message.artifact or {}).get('citations', [])})
     last = latest['messages'][-1]
     content = last.content if getattr(last, 'type', '') == 'ai' and not getattr(last, 'tool_calls', []) else ''
     if isinstance(content, list):

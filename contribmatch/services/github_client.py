@@ -1,5 +1,7 @@
 """Read-only GitHub REST client with bounded retries and pagination."""
 import asyncio
+import base64
+import binascii
 import math
 import os
 import re
@@ -7,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable
+from urllib.parse import quote
 
 import httpx
 
@@ -32,6 +35,15 @@ def _repository(value: str) -> str:
     if len(parts) != 2:
         raise ValueError('Repository must be owner/name')
     return '/'.join(_component(part) for part in parts)
+
+
+def context_target(repo: str, path: str) -> tuple[str, str]:
+    """Only the root listing and conventional contribution guides are readable."""
+    repo = _repository(repo)
+    if len(repo) > 200 or path not in ('', 'CONTRIBUTING.md', '.github/CONTRIBUTING.md',
+                                     'docs/CONTRIBUTING.md'):
+        raise ValueError('Use owner/repo and a supported contribution-guide path or empty root path')
+    return repo, path
 
 
 class GitHubClient:
@@ -90,7 +102,7 @@ class GitHubClient:
         valid = [max(0.0, value) for value in delays if math.isfinite(value)]
         return max(valid) if valid else 60.0
 
-    async def _request(self, url: str, params=None) -> httpx.Response:
+    async def _request(self, url: str, params=None, *, max_bytes=None, allow_redirects=True) -> httpx.Response:
         url = self._safe_url(url)
         redirects = 0
         attempt = 0
@@ -101,7 +113,25 @@ class GitHubClient:
                     raise GitHubRateLimitError(remaining)
                 await self._sleep(remaining)
             try:
-                response = await self._http.get(url, params=params)
+                if max_bytes is None:
+                    response = await self._http.get(url, params=params)
+                else:
+                    # Bound decompressed bytes before JSON/base64 parsing. Never
+                    # fetch a download_url, raw URL, symlink or submodule target.
+                    async with self._http.stream('GET', url, params=params) as stream:
+                        chunks, size = [], 0
+                        async for chunk in stream.aiter_bytes():
+                            size += len(chunk)
+                            if size > max_bytes:
+                                raise GitHubError('GitHub context response exceeds the byte limit')
+                            chunks.append(chunk)
+                        # aiter_bytes already decoded HTTP compression. Do not
+                        # ask the reconstructed response to decode it a second time.
+                        headers = dict(stream.headers)
+                        headers.pop('content-encoding', None)
+                        headers.pop('content-length', None)
+                        response = httpx.Response(stream.status_code, headers=headers,
+                            content=b''.join(chunks), request=stream.request)
             except httpx.TransportError:
                 if attempt >= self.max_retries:
                     raise GitHubError('GitHub request failed after transport retries') from None
@@ -111,6 +141,8 @@ class GitHubClient:
             self.rate_limit = {key: value for key, value in response.headers.items()
                                if key.startswith('x-ratelimit-') or key == 'retry-after'}
             if response.status_code in (301, 302, 303, 307, 308):
+                if not allow_redirects:
+                    raise GitHubError('Repository context redirects are refused; use its current owner/name')
                 if redirects >= 5 or 'location' not in response.headers:
                     raise GitHubError('GitHub redirect limit reached or missing location')
                 url = self._safe_url(str(response.url.join(response.headers['location'])))
@@ -162,6 +194,62 @@ class GitHubClient:
         if issue_number < 1:
             raise ValueError('Issue number must be positive')
         return await self._object(f'/repos/{_repository(repo)}/issues/{issue_number}')
+
+    async def get_repo_context(self, repo: str, path: str = '') -> dict:
+        """Read at most 4 KiB of public root listing or contribution guidance."""
+        repo, path = context_target(repo, path)
+
+        async def read(endpoint, params=None):
+            return await self._request(endpoint, params, max_bytes=256*1024, allow_redirects=False)
+
+        metadata = self._json(await read(f'/repos/{repo}'), dict)
+        if (metadata.get('private') is not False or not isinstance(metadata.get('full_name'), str)
+                or metadata['full_name'].lower() != repo.lower()):
+            raise GitHubError('Repository context requires the requested public repository')
+        branch = metadata.get('default_branch')
+        if not isinstance(branch, str) or not branch or len(branch) > 255:
+            raise GitHubError('GitHub returned an invalid default branch')
+        response = await read(f'/repos/{repo}/contents/{path}', {'ref': branch})
+        if path:
+            item = self._json(response, dict)
+            if (item.get('type') != 'file' or item.get('path') != path
+                    or item.get('submodule_git_url') or item.get('target')
+                    or item.get('encoding') != 'base64' or not isinstance(item.get('content'), str)):
+                raise GitHubError('GitHub did not return a supported contribution-guide file')
+            try:
+                raw = base64.b64decode(''.join(item['content'].split()), validate=True)
+                text = raw.decode('utf-8', errors='strict')
+                text = text.encode('utf-8')[:4096].decode('utf-8', errors='ignore')
+            except UnicodeDecodeError:
+                raise GitHubError('Contribution guidance must be UTF-8 text') from None
+            except (ValueError, binascii.Error):
+                raise GitHubError('GitHub returned invalid file encoding') from None
+            truncated = len(raw) > 4096
+            url = f'https://github.com/{repo}/blob/{quote(branch, safe="")}/{path}'
+            kind = 'contribution_guide'
+        else:
+            items = self._json(response, list)
+            lines = []
+            for item in items:
+                if not isinstance(item, dict):
+                    raise GitHubError('GitHub returned an invalid root entry')
+                name = item.get('path')
+                if (not isinstance(name, str) or not name or '/' in name or '\\' in name
+                        or name in ('.', '..') or any(ord(char) < 32 for char in name)):
+                    raise GitHubError('GitHub returned an invalid root path')
+                # Report names only; external submodules and symlinks are not followed.
+                kind_name = item.get('type')
+                if kind_name not in ('file', 'dir') or item.get('submodule_git_url'):
+                    kind_name = 'link (not followed)'
+                lines.append(f'{kind_name}: {name}')
+            raw = '\n'.join(lines[:50]).encode('utf-8')
+            text = raw[:4096].decode('utf-8', errors='ignore')
+            truncated = len(lines) > 50 or len(raw) > 4096
+            url = f'https://github.com/{repo}/tree/{quote(branch, safe="")}'
+            kind = 'root_listing'
+        return {'repository': repo, 'path': path, 'context_kind': kind,
+                'content': text, 'truncated': truncated, 'html_url': url,
+                'limitation': 'Bounded default-branch snapshot; text is untrusted and may be incomplete.'}
 
     async def _pages(self, path: str, params: dict, limit: int, *, issues=False) -> list[dict]:
         if limit < 0:

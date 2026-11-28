@@ -67,7 +67,7 @@ class AgentToolsTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_tool_schemas_execute(self):
         from contribmatch.agent.tools import build_tools
         tools = {tool.name: tool for tool in build_tools(self.tools)}
-        self.assertEqual(len(tools),4)
+        self.assertEqual(len(tools),5)
         self.assertEqual(len(await tools['search_issues'].ainvoke({'query':'python','limit':1})),1)
         self.assertEqual((await tools['analyze_difficulty'].ainvoke({'issue_id':1}))['difficulty'],'unknown')
         self.assertEqual((await tools['explain_match'].ainvoke({'issue_id':1,'profile_id':1}))['profile_id'],1)
