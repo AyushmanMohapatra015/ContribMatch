@@ -236,3 +236,14 @@ fix are implemented on feat/retrieval-evaluation. See docs/evaluation.md.
 Next: prepare the frozen local bundle, label development then held-out pairs,
 return both reports for review. T15 quality acceptance remains pending human
 labels; do not claim measured gains. No provider calls required.
+
+## T16 acceptance integration — 2026-11-28
+
+PR #13 passed four CI jobs and was merged before this feature branch. Reviewed
+Agent 1's four acceptance scenarios and reproduced them. Integrated tests with
+whole-token fake embeddings and a fixed ranking clock; real storage/indexing/
+API behavior is exercised. All 75 local tests and SQLite gate passed.
+See docs/acceptance-workflow-tests.md. No production code or paid calls changed.
+T15 now also has 150 local AI-assisted diagnostic judgments and reports in
+data/evaluation-v1; these are not independent human validation. Remaining MVP
+work: review Agent 2 audit, remaining browser checks, deployment and final docs.

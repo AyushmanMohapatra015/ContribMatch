@@ -237,3 +237,14 @@ shared-pool baselines and guarded metrics reporting. Added exact administrative
 title exclusion to personalized ranking without changing weights. Confirmed
 FastAPI Roadmap moved out of profile 1 recommendations; LangChain #41761 is first.
 No paid calls or fabricated labels. Human evaluation pending.
+
+## T16 acceptance integration — 2026-11-28
+
+PR #13 passed four CI jobs and was merged before this feature branch. Reviewed
+Agent 1's four acceptance scenarios and reproduced them. Integrated tests with
+whole-token fake embeddings and a fixed ranking clock; real storage/indexing/
+API behavior is exercised. All 75 local tests and SQLite gate passed.
+See docs/acceptance-workflow-tests.md. No production code or paid calls changed.
+T15 now also has 150 local AI-assisted diagnostic judgments and reports in
+data/evaluation-v1; these are not independent human validation. Remaining MVP
+work: review Agent 2 audit, remaining browser checks, deployment and final docs.
