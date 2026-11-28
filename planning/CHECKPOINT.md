@@ -350,3 +350,19 @@ process memory and 512MiB/2GiB container gates remain UNMEASURED. Sentence
 Transformers ONNX imports Torch; cannot imply a Torch-free runtime or hosting
 savings. Keep MiniLM/PyTorch unless evidence and deployment gate justify change.
 V2-01 labels/V2-02 quality remain deferred; Experiment B is not started.
+
+## V2-05 measured decision — 2026-11-28
+
+PR #21 passed all four CI jobs. User completed isolated installation/export/run.
+Verified model artifact manifest, input hash, report/worker agreement and all57
+paired vectors. Parity passes (min cosine .9999999999992943). Warm medians Torch
+3.1061s vs ONNX3.0994s (~.21%); process peaks586.5MiB vs821.6MiB (+40.08%).
+Decision KEEP_CURRENT_PYTORCH via V2-05 explicit fallback: skip Docker integration
+of this ST ONNX wrapper, no new model, no production changes. ST ONNX imports
+Torch; five batches/Windows RSS cannot establish hosting or tail-latency claims.
+Recorded evidence hashes/versions/limitations in docs/embedding-benchmarks.md.
+V2-05 experiment/review checkpoint complete; Docker gates remain unexecuted for
+ONNX, not passed. Final deployment image/corpus must still be memory-tested.
+Next independent task: V2-06 session identity/ownership before any multi-turn work;
+V2-01 human labels and V2-02 measured ranking remain deferred at user request.
+No further long installs/benchmarks are needed now.

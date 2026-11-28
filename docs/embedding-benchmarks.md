@@ -90,3 +90,52 @@ For a NEW file only:
 ```powershell
 .\.venv\Scripts\python.exe scripts/benchmark_embeddings.py prepare-inputs --source data/corpus-v2.db --output data/evaluation-runtime-v2/inputs.json --count 48 --seed 20261128
 ```
+
+## Experiment A reviewed result — 2026-11-28
+
+**Decision: KEEP_CURRENT_PYTORCH. Do not add the measured Sentence Transformers
+ONNX backend to production or build a Docker trial for it now.** This exercises
+the explicit non-blocking fallback in V2-05. Experiment B and a Torch-free ONNX
+integration remain deferred, rather than silently expanded into new commitments.
+
+User ran the documented export and benchmark on Windows/Python 3.11.9. Primary
+review verified every exported artifact hash, the frozen input hash, all 57 paired
+vectors, worker/report agreement, and recomputed parity from worker outputs.
+
+| Observation | PyTorch | Sentence Transformers ONNX |
+|---|---:|---:|
+| Import + model load | 8.896 s | 5.859 s |
+| Cold full-workload batch | 3.434 s | 3.174 s |
+| Warm batch median (5 repetitions) | 3.106 s | 3.099 s |
+| Observed process peak | 586.5 MiB | 821.6 MiB |
+
+Minimum paired cosine: **0.9999999999992943** (threshold 0.999), mean cosine
+0.9999999999997491; max absolute coordinate error **1.6764e-7**. Parity passed on
+this workload. Median throughput differs by only about **0.21%**; no meaningful
+speed win is established. ONNX's observed peak was **40.08% higher**. Load time
+favored ONNX in this run but was measured sequentially after Torch and may benefit
+from warmed OS caches. Torch's last two warm batches were 8.525/9.884 seconds;
+ONNX's five batches were near 3.1 seconds. Five repetitions do not establish a
+stable tail-latency advantage or identify the cause of those Torch outliers.
+
+Both workers used one configured intra-op thread, 16-item encoding batches,
+57 identical frozen texts and the same preserved reference weights. Benchmark
+environment: torch 2.15.0+cpu, sentence-transformers 5.7.0, transformers 4.57.6,
+onnxruntime 1.32.0. These are recorded benchmark-environment versions, not a new
+production dependency lock. The ONNX wrapper still imports Torch. A deliberately
+Torch-free runtime might behave differently, but has not been implemented or
+measured and is not justified by a promise of memory savings.
+
+Evidence fingerprints (local vector/input/model artifacts remain Git-ignored):
+- Report: `1c930f570b10bc1292584de39b5c18fa8bf6d395ec273aaf4c3b962503cc1cb5`
+- Inputs: `bb3366ae581064ceb4582170e0d35b23b32356465bc51565c522043f5836ceee`
+- Model manifest: `164de2fb135413a33a8e0eec2a46667154fec3b5283bcba6e29878b7c9ff6f65`
+- Source model revision: `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`
+
+No inference about 512MiB hosting follows from Windows process RSS. Final chosen
+runtime/corpus must still be exercised in the deployment-image memory workload;
+the previous Docker measurements used an older image/corpus. No Docker runtime
+switch, database migration, reindex, or fresh model-quality claim is made. No
+additional long benchmark/install command is required for this decision. Move
+forward with the existing CPU encoder; reopen optimization only for an observed
+hosting constraint, a lean runtime proposal, or reproducible performance evidence.

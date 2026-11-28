@@ -334,3 +334,13 @@ input output, source preservation and artifact tamper detection. Prepared local
 57-text workload. Long dependencies/export/real runtime measurement delegated to
 user; no measured performance or memory-tier claim. no-mistakes executable remains
 unavailable; repository offline tests and PR CI are used instead.
+
+## V2-05 runtime decision review — 2026-11-28
+
+Reviewed live benchmark artifacts and recomputed .999 parity gate with exact
+worker/report and manifest/input hash verification. Retain PyTorch: median warm
+batch difference~.21%, observed ONNX peak~40% higher; noisy Torch outliers and
+sequential load timings explicitly qualified. Recorded results and source hashes
+without committing generated text/vector/model artifacts. No ONNX Docker trial,
+production encoder change, new model, reindex or model-quality claim. Optional
+V2-05 fallback exercised; final production Docker memory validation still pending.

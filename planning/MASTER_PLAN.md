@@ -1835,3 +1835,11 @@ Complete for the separately maintained data/corpus-v2.db snapshot: 15 repos,
 snapshot actionability API fields verified. See planning/CHECKPOINT.md and
 docs/corpus-sync.md. Capped bootstrap coverage and deferred evaluation remain
 explicit. This update does not mark earlier V2-01/V2-02 quality work complete.
+
+### V2-05 execution decision — 2026-11-28
+
+Measured same-model parity passed, but ST ONNX offered no material warm median
+win and had higher observed process memory. Retain current PyTorch per the optional
+fallback; do not integrate this backend or start an ONNX Docker trial now. See
+docs/embedding-benchmarks.md for verified values and limitations. ONNX container
+gates were not run; final production deployment memory checks remain required.
