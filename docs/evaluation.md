@@ -1,5 +1,56 @@
 # T15 recommendation evaluation
 
+## V2-01 compact development batch
+
+The v1 AI-assisted development and held-out reports have already been inspected.
+Preserve them as historical diagnostics; neither is sealed final validation.
+V2 starts with **36 unjudged pairs** (three synthetic intermediate profiles,
+12 candidates each). The same corpus and profiles are reused, excluding every
+previously sampled skill-description/GitHub-URL pair, including unlabeled ones.
+This is a fresh **development** batch, not fresh repositories, an independent
+test set, or a representative random sample of open-source issues.
+
+Preparation records the seed, model, timestamp, serialized source snapshot hash
+(before evaluation profiles are added), exclusion-file hashes, candidate source
+ranks and the first channel/rank selecting each candidate. Round-robin pooling
+has deterministic source ordering, not uniform inclusion probabilities. It favors
+the next eligible results after exclusions, so don't compare its metrics directly
+with v1 or infer population gains. Scores/rankings are hidden by the labeling UI.
+The snapshot and stored baseline rankings remain fixed for later comparisons.
+
+```powershell
+# Preparation already completed in the developer workspace. Do not rerun into
+# the same output directory. These commands reproduce it in a NEW directory:
+.\.venv\Scripts\python.exe -m contribmatch.eval.prepare --source data/contribmatch.db --output data/evaluation-v2-dev --dev-only --pool-size 12 --seed 20261128 --exclude data/evaluation-v1/judgments.json --exclude data/evaluation-v1/judgments.ai.json
+
+# Start here if the batch already exists; q pauses and rerunning resumes:
+.\.venv\Scripts\python.exe -m contribmatch.eval.label --data data/evaluation-v2-dev/judgments.json --split dev --rater-id author
+
+# Only after all 36 ratings; missing ratings are never treated as zero:
+.\.venv\Scripts\python.exe -m contribmatch.eval.run --data data/evaluation-v2-dev/judgments.json --split dev --output data/evaluation-v2-dev/dev-report.json
+```
+
+Label controls: **0–3** rate/save, **f** shows the full frozen issue text without
+a network request, **s** skips without inventing a rating, **u** removes the most
+recent rating made in this session and revisits it, **?** repeats the rubric,
+**q** pauses. EOF/Ctrl+C also preserves accepted ratings. Progress shows completed
+ratings; skipped items return on the next run. Previews prefer substantive
+Summary/Description/Reproduction sections over submission checklists; use `f`
+when details are insufficient. `--preview-chars 1500` increases excerpt length.
+Undo is available while the prompt is active, not after the process completes.
+Each accepted rating stores self-reported human source, rater ID and UTC time;
+reports count provenance and leave legacy/unattributed labels explicit. The CLI
+does not authenticate a rater or establish independence. Use a pseudonymous ID.
+
+Take breaks; don't choose the same value to get through the batch. For unfamiliar
+issues, expand the text, skip, or ask for rubric clarification. No labels or
+quality metrics are manufactured by preparation. Back up judgments.json before
+manual edits and do not run multiple labelers against the same file concurrently.
+Small pools support exploratory reranking comparisons; candidate retrieval needs
+a separate pooled evaluation with coverage limitations. Draw final independent
+samples only after model/corpus/ranking choices are frozen. No new dependencies,
+model downloads, GitHub requests, or LLM calls are required for this step.
+
 ## Scope and safeguards
 
 Freeze the current index and five synthetic skill profiles into a separate SQLite

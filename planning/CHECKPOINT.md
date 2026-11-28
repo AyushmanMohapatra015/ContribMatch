@@ -274,3 +274,20 @@ Restricted access verified in temporary network-isolated container, removed.
 Extended browser runner checks enabled-agent consent and actual API partial/
 fallback rendering using a failing fake provider. Zero paid calls. Live-provider
 success rendering remains unverified. Deployment remains the final step.
+
+## V2-01 — compact development evaluation tooling (2026-11-28)
+
+Reviewed continuation draft is the working direction; unresolved provider/billing
+claims require applicable verification before use. V2-01 now supports dev-only
+12-candidate pools, seeded sampling and skill/URL exclusions against prior v1
+bundles, with source-selection provenance. Prepared data/evaluation-v2-dev:
+36 unjudged pairs, cached real CPU encoder, no paid/network requests. V1 artifacts
+and the working DB preserved. Human development labels/baseline report pending;
+no quality improvement claimed. Label UI: previews/full text, progress, skip,
+session undo, atomic per-rating save, EOF/Ctrl+C resume and rater provenance.
+82 offline tests and SQLite gate passed locally. No-mistakes CLI unavailable;
+normal tests/diff review and PR CI are the validation path. See docs/evaluation.md.
+Next: user rates compact batch, then eval.run --data ... --output ...; measure
+V2-02 changes against frozen baseline after labels, not against historical v1.
+If adopting a new encoder later, final evaluation must follow that choice.
+Restricted-demo still prohibits enabled agent until explicitly changed/tested.

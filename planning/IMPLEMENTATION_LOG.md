@@ -275,3 +275,18 @@ Restricted access verified in temporary network-isolated container, removed.
 Extended browser runner checks enabled-agent consent and actual API partial/
 fallback rendering using a failing fake provider. Zero paid calls. Live-provider
 success rendering remains unverified. Deployment remains the final step.
+
+## V2-01 implementation — 2026-11-28
+
+Integrated reviewed continuation planning draft with a compact fresh development
+workflow. Preparation preserves old defaults, supports --dev-only/--pool-size/
+--seed/repeatable --exclude, and records hashes/selection sources. Created local
+36-pair unlabeled bundle from current index with both v1 judgment files excluded.
+Added labeling progress, substantive previews, full frozen text, skip, session
+undo, per-rating provenance and interruption recovery. Reports include provenance
+counts and support direct UTF-8 --output. New behavior tests cover deterministic
+exclusions, unchanged source/prior artifacts, complete ranking coverage, no
+fabricated labels, skip/undo/resume and interruption persistence. 82 tests and
+SQLite verification passed; paid provider/model downloads not used. Human labels
+and quality comparisons remain pending. Planning files are draft evidence,
+not verification of external subscription terms or public-release readiness.

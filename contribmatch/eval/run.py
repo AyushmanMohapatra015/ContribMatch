@@ -19,6 +19,11 @@ def evaluate(data,split):
         random_scores=[metrics(order,labels) for order in profile['random_orders']]
         scores['random']={key:statistics.mean(result[key] for result in random_scores) for key in random_scores[0]}
         reports.append({'profile':profile['name'],'scores':scores,
+                        'judgment_sources':{source:sum(
+                            item.get('judgment',{}).get('source','unattributed')==source
+                            for item in profile['candidates']) for source in sorted({
+                                item.get('judgment',{}).get('source','unattributed')
+                                for item in profile['candidates']})},
                         'pool_coverage':profile['full_index_top10_pool_coverage']})
     if not reports:
         raise ValueError('No profiles in requested split')
@@ -26,6 +31,10 @@ def evaluate(data,split):
                   for key in next(iter(reports[0]['scores'].values()))}
           for method in reports[0]['scores']}
     return {'split':split,'profiles':reports,'mean':mean,
+            'protocol_version':data.get('protocol_version',1),
+            'scope':data.get('scope'), 'seed':data.get('seed'),
+            'source_snapshot_sha256':data.get('source_snapshot_sha256'),
+            'provenance_note':'Rater provenance is self-reported, not independently authenticated.',
             'limitation':'Small curated candidate pools; not full-index recall or statistical proof.'}
 
 
@@ -33,5 +42,9 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data',default='data/evaluation-v1/judgments.json')
     parser.add_argument('--split',choices=['dev','held_out'],default='dev')
+    parser.add_argument('--output',help='Write UTF-8 JSON report (avoids PowerShell redirection encoding differences)')
     args=parser.parse_args()
-    print(json.dumps(evaluate(json.loads(Path(args.data).read_text(encoding='utf-8')),args.split),indent=2))
+    report=json.dumps(evaluate(json.loads(Path(args.data).read_text(encoding='utf-8')),args.split),indent=2)
+    if args.output:
+        Path(args.output).write_text(report,encoding='utf-8')
+    print(report)
