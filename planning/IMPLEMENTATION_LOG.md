@@ -188,3 +188,9 @@ config validates. Docker engine was not running, so no image build or memory
 measurement is claimed. User runs docs/docker-memory.md at 2GB then 512MB;
 agent stays off, no credentials passed. Render deployment is still pending.
 Three helper tests pass. README encoding normalized to UTF-8 for reliable edits.
+
+Docker build follow-up: user build reached dependency installation, then failed
+on files.pythonhosted.org filelock metadata (15-second read timeout), not an
+observed compatibility failure. Increased pip timeout to 120 seconds/retries 5,
+added BuildKit pip cache mounts and separate Torch layer. User cached rebuild
+and actual memory gate remain pending. No paid provider requests involved.

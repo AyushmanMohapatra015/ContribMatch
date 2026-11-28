@@ -1,17 +1,19 @@
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1 SENTENCE_TRANSFORMERS_HOME=/opt/models \
+    PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=5 SENTENCE_TRANSFORMERS_HOME=/opt/models \
     DATABASE_PATH=/data/contribmatch.db AGENT_ENABLED=false \
     LANGSMITH_TRACING=false TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 COPY pyproject.toml ./
 COPY contribmatch ./contribmatch
-RUN python -m pip install torch --index-url https://download.pytorch.org/whl/cpu \
-    && python -m pip install '.[embeddings,agent,nebius]' \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install '.[embeddings,agent,nebius]' \
     && python -m pip check
 # Explicit public-model download at build time; no API keys or data in image.
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2',device='cpu',cache_folder='/opt/models')"

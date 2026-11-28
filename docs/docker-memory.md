@@ -11,7 +11,7 @@ Set-Location D:\Project_RAG_Main
 docker version
 docker compose version
 .\.venv\Scripts\python.exe scripts/backup_database.py
-docker compose build --progress plain
+docker compose --progress plain build
 ```
 
 The backup uses SQLite's WAL-safe backup API and verifies integrity. It refuses
@@ -78,3 +78,12 @@ Remove-Item Env:CONTRIBMATCH_MEMORY -ErrorAction SilentlyContinue
 This retains the image and host DB copy. Do not add prune/delete commands.
 Cloud deployment, volume permissions and model-cache behavior require actual
 container verification. No paid resource is provisioned by these commands.
+
+## Slow package downloads
+
+The first user build failed on files.pythonhosted.org metadata with pip's
+15-second read timeout. Image configuration now gives pip 120 seconds and five
+retries, uses BuildKit package cache mounts, and separates Torch from application
+installation. This does not fix a blocked network, but avoids premature timeout
+and preserves reusable downloads. Retry the normal cached build; do not prune
+or pass --no-cache. Never bypass TLS verification or use untrusted mirrors.
