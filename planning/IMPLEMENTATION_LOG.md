@@ -209,3 +209,10 @@ This is a selective Docker-to-PyPI connectivity failure, not evidence of a
 package incompatibility. Pause long builds; restart Docker Desktop/retest,
 then compare a trusted alternate network before changing app dependencies.
 Do not disable TLS or reset/prune Docker data. Memory gate remains pending.
+
+Network root-cause isolation: default Trixie/OpenSSL3.5.9 PyPI handshake
+fails, but TLS1.2 and P-256 diagnostics succeed with certificate validation.
+Bookworm/OpenSSL3.0.22 reaches PyPI with default TLS. Selected supported
+python:3.11-slim-bookworm without TLS overrides. Removed temporary MTU network.
+Rebuild now passed Torch and local-package metadata stages; dependencies are
+downloading normally. All 67 offline tests pass. Full build/memory still running.

@@ -103,3 +103,15 @@ docker run --rm python:3.11-slim python -c "import urllib.request; r=urllib.requ
 If this fails, stop and inspect Docker Desktop proxy/network settings or try a
 different trusted network. Do not use --trusted-host or disable certificate
 validation. Once connectivity works, run the normal cached build command.
+
+## Verified handshake compatibility workaround
+
+On this machine, the floating python:3.11-slim tag selected Debian Trixie with
+OpenSSL 3.5.9. Its default PyPI handshake timed out. IPv4-only and a temporary
+1400-MTU bridge did not help; verified TLS 1.2 and P-256 diagnostic requests
+succeeded. The supported python:3.11-slim-bookworm image (OpenSSL 3.0.22) reached
+PyPI using default TLS and normal certificate verification. Dockerfile now
+selects Bookworm explicitly. No persistent TLS override, untrusted-host flag,
+firewall weakening or host configuration change is used. The precise failing
+network intermediary is not established. The temporary diagnostic network was
+removed. Package-cache mounts reused the downloaded CPU Torch wheel.
