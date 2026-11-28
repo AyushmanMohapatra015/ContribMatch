@@ -322,3 +322,15 @@ passed, including exact 30/90-day boundaries, future clamp, API serialization,
 assignment/comment refresh and unchanged scoring contract. Recorded coverage
 limits and separation from original corpus/evaluation artifacts in corpus-sync.md.
 No additional install/index/network workload required for the field addition.
+
+## V2-05 benchmark tooling — 2026-11-28
+
+Verified PR20 CI; implemented optional offline same-model CPU backend comparison
+without production integration. Added deterministic read-only input freezing,
+Torch reference weight preservation during export, artifact hashes, worker process
+isolation, .999 minimum cosine checks, warm/cold timing and observed RSS reports.
+Tests validate geometric parity oracle, malformed vectors, reproducible sampled
+input output, source preservation and artifact tamper detection. Prepared local
+57-text workload. Long dependencies/export/real runtime measurement delegated to
+user; no measured performance or memory-tier claim. no-mistakes executable remains
+unavailable; repository offline tests and PR CI are used instead.

@@ -336,3 +336,17 @@ updates. All 90 tests and SQLite gate pass. UI presentation remains V2-10.
 Evaluation V2-01 labels and V2-02 measured ablations stay explicitly deferred;
 expanded-corpus evaluation preparation still needs a separate >1,000-item design.
 No paid/network calls or original/evaluation DB modifications this task.
+
+## V2-05 runtime tooling checkpoint — 2026-11-28
+
+PR #20 passed all four CI jobs. Started optional runtime-only experiment on
+feat/embedding-runtime-benchmarks; production encoder/Docker remain unchanged.
+Added read-only frozen inputs, separate local export with artifact hashes, isolated
+Torch/ONNX workers, normalized384 parity threshold .999, timings, process RSS and
+version/provenance reports. Prepared 57 texts from copied expanded corpus; no
+labels/index changes. docs/embedding-benchmarks.md contains isolated .venv-bench
+CPU install/export/run commands delegated to user. Real exports, parity, latency,
+process memory and 512MiB/2GiB container gates remain UNMEASURED. Sentence
+Transformers ONNX imports Torch; cannot imply a Torch-free runtime or hosting
+savings. Keep MiniLM/PyTorch unless evidence and deployment gate justify change.
+V2-01 labels/V2-02 quality remain deferred; Experiment B is not started.
