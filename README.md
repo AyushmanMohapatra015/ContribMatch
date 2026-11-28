@@ -350,3 +350,11 @@ See [evaluation instructions](docs/evaluation.md) for frozen candidate pools,
 blind resumable human labeling, baselines and nDCG/MRR/Hit reports. Human quality
 measurements remain pending. Administrative roadmap titles are now excluded
 from personalized recommendations; general search still includes them.
+
+## MVP verification and hosting status
+
+See [architecture](docs/architecture.md), [browser smoke checks](docs/browser-smoke.md),
+[reviewed audit](docs/release-readiness-audit.md), [acceptance checklist](docs/final-acceptance-checklist.md)
+and [restricted deployment preparation](docs/deployment.md). Deployment is deferred
+until local acceptance is complete. Optional restricted-demo mode is a shared
+reviewer gate, not individual-user privacy or production authentication.

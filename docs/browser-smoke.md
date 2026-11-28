@@ -1,0 +1,38 @@
+# Local browser smoke checks
+
+The opt-in runner uses actual UI/API/storage with temporary synthetic issues and
+whole-token fake embeddings. Agent calls are disabled. Browser requests outside
+the local server are blocked; unexpected requests and page errors fail the run.
+Desktop profile/recommendation, keyword/hybrid/empty search, disabled-agent UI and
+375px mobile profile/search/overflow checks are included. It does not establish
+real-model quality, complete accessibility or enabled-provider UI correctness.
+
+Run from the repository root in PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m venv .venv-browser
+.\.venv-browser\Scripts\python.exe -m pip install -e . -r scripts/browser_smoke/requirements.txt
+.\.venv-browser\Scripts\python.exe -m playwright install chromium
+.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py
+```
+
+Server-only mode needs no Playwright and is not browser verification:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --check-server-only
+```
+
+Server-only checks passed during primary-agent review. On 2026-11-28 all four
+browser scenarios passed using installed Edge, zero provider calls. Bundled
+Chromium execution was blocked by its missing executable; this is not a failed
+application scenario. An installed browser avoids the browser download:
+
+```powershell
+.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --channel msedge
+```
+
+`--channel chrome` is also supported but was not exercised. Both browser runs
+use fresh isolated browser contexts, not the user's normal browsing profile.
+The runner creates a localhost server and closes its browser/server/database.
+It exits nonzero on failure. Browser binaries are an explicit download, never
+a paid LLM call. Run without Python optimization flags (assertions are used).
