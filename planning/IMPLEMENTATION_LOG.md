@@ -264,3 +264,14 @@ Deployment explicitly deferred by user until the end. Remaining: actual cloud
 setup, persistence verification, Docker rebuild after production changes, and
 real GitHub/enabled-agent browser paths if claiming those verified. AI-assisted
 quality reports remain local diagnostics, not independent human validation.
+
+## V1 final verification — 2026-11-28
+
+Staying on v1; v2 planning explicitly deferred. Rebuilt image bccb7b9 passed
+2GiB real-model workload, no OOM, peak589299712 bytes; warm p95 .517s.
+Latest image 512MiB not retested. Real GitHub profile browser flow passed
+on copied DB; synthetic profile/recommendations survived container restart.
+Restricted access verified in temporary network-isolated container, removed.
+Extended browser runner checks enabled-agent consent and actual API partial/
+fallback rendering using a failing fake provider. Zero paid calls. Live-provider
+success rendering remains unverified. Deployment remains the final step.

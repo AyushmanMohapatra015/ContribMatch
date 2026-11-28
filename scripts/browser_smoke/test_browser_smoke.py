@@ -203,7 +203,7 @@ def _wait_for_server(base_url: str, thread: threading.Thread, timeout_s: float =
 
 
 @contextmanager
-def start_smoke_server():
+def start_smoke_server(agent_enabled=False):
     """Start the real FastAPI app with a temp SQLite DB, fake encoder, and disabled agent."""
     resolved_pkg = Path(contribmatch.__file__).resolve()
     if not resolved_pkg.is_relative_to(REPO_ROOT):
@@ -220,7 +220,7 @@ def start_smoke_server():
         db_path = Path(tmpdir) / 'browser_smoke.db'
         fixtures = _seed_synthetic_database(db_path, encoder)
         app = create_app(
-            Settings(database_path=db_path, agent_enabled=False, _env_file=None),
+            Settings(database_path=db_path, agent_enabled=agent_enabled, _env_file=None),
             encoder=encoder,
             model_factory=recording_factory,
         )
@@ -449,6 +449,40 @@ def run_browser_smoke(channel=None) -> None:
     print('PASS: all 4 Playwright browser smoke scenarios passed (offline, zero provider calls)')
 
 
+def run_enabled_agent_smoke():
+    """Exercise consent and real API fallback with a deliberately failing provider factory."""
+    from playwright.sync_api import sync_playwright, expect
+    with start_smoke_server(agent_enabled=True) as (base_url, attempts, fixtures):
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, channel='msedge')
+            try:
+                context = browser.new_context()
+                blocked, errors = [], []
+                _attach_safety_guards(context, base_url, blocked, errors)
+                page = context.new_page()
+                page.goto(base_url)
+                page.get_by_label('Skills & interests').fill('Python testing')
+                page.get_by_role('button', name='Find my matches').click()
+                expect(page.locator('#results-heading')).to_have_text('Matches for your profile')
+                page.get_by_role('button', name='Ask about this issue').first.click()
+                assert 'local issue_id' in page.locator('#message').input_value()
+                submit = page.get_by_role('button', name='Ask assistant · uses credits')
+                submit.click()
+                assert page.locator('#credit-consent').evaluate('(e) => e.validity.valueMissing')
+                assert attempts == []
+                page.locator('#credit-consent').check()
+                with page.expect_response(lambda response: '/api/v1/agent/chat' in response.url) as response:
+                    submit.click()
+                assert response.value.status == 503
+                expect(page.locator('#agent-answer')).to_contain_text('Status: partial')
+                expect(page.locator('#results-heading')).to_have_text('Local fallback recommendations')
+                expect(page.locator('#credit-consent')).not_to_be_checked()
+                assert len(attempts) == 1 and not blocked and not errors
+            finally:
+                browser.close()
+    print('PASS: enabled-agent consent, issue prompt and partial/fallback UI; fake provider only, zero paid calls')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -458,9 +492,13 @@ def main() -> int:
     )
     parser.add_argument('--channel', choices=('chrome', 'msedge'),
                         help='Use an already installed browser instead of downloaded Chromium')
+    parser.add_argument('--check-enabled-agent', action='store_true',
+                        help='Test consent/fallback using installed Edge and a failing fake provider')
     args = parser.parse_args()
     try:
-        if args.check_server_only:
+        if args.check_enabled_agent:
+            run_enabled_agent_smoke()
+        elif args.check_server_only:
             run_server_self_check()
         else:
             run_browser_smoke(args.channel)
