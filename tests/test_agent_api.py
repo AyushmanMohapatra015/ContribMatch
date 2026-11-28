@@ -33,7 +33,7 @@ class AgentAPITests(unittest.TestCase):
             response = client.post('/api/v1/agent/chat',json={'message':'hello'})
             self.assertEqual(response.status_code,503)
             self.assertEqual(response.json()['failure_codes'],['provider_setup_error'])
-            self.assertFalse(response.json()['memory_enabled'])
+            self.assertTrue(response.json()['memory_enabled'])
             self.assertNotIn('private/path',response.text)
 
     def test_input_and_profile_validation_before_provider(self):

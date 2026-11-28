@@ -7,7 +7,7 @@ from pathlib import Path
 
 import sqlite_vec
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -35,11 +35,10 @@ def initialize(db: sqlite3.Connection) -> None:
     version = db.execute('PRAGMA user_version').fetchone()[0]
     if version == SCHEMA_VERSION:
         return
-    if version not in (0, 1, 2, 3):
+    if version not in (0, 1, 2, 3, 4):
         raise RuntimeError(f'Unsupported database schema version: {version}')
-    resources = ['schema.sql'] if version == 0 else (
-        ['migration_2.sql','migration_3.sql','migration_4.sql'] if version == 1 else
-        ['migration_3.sql','migration_4.sql'] if version == 2 else ['migration_4.sql'])
+    resources = ['schema.sql'] if version == 0 else [
+        f'migration_{number}.sql' for number in range(version + 1, SCHEMA_VERSION + 1)]
     schema = '\n'.join(files('contribmatch').joinpath(resource).read_text(encoding='utf-8')
                        for resource in resources)
     # Rebuild the profile table without renaming referenced child-table FKs.

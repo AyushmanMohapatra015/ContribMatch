@@ -1867,3 +1867,21 @@ provider-side charges. Keep public paid agent disabled until billing and hosting
 gates are verified. See docs/agent-spend-controls.md.
 See docs/sessions.md and planning/CHECKPOINT.md. Hosted verification and persistent
 spending controls are separate remaining gates; multi-turn memory is not started.
+
+
+### V2-08 bounded conversation memory — 2026-11-28
+
+Implemented on feat/agent-conversation-memory, stacked on PR #24 (four CI jobs
+passed). Schema v5 adds session/profile-owned agent_threads and rolling
+agent_turns; FK cascades delete history on session expiry/reset/profile deletion.
+HTTP accepts thread_id, returns memory_enabled=true, rejects unknown/foreign/
+expired/profile-mismatched threads before paid dispatch. Successful exchanges
+only, six messages, 800 UTF-8 bytes/message, seven-day idle TTL; oldest exchanges
+trimmed before the existing context guard. Historical citation provenance is
+bounded and preserved as snapshot evidence. SQLite turn leases prevent concurrent
+workers writing a thread, with stale-worker protection and crash expiry.
+120 offline tests, SQLite hybrid gate, pip check and diff checks pass. No live
+provider request, download, reindex, or corpus migration performed. API continuity
+is ready; browser continuity belongs to V2-10. V2-01/02 human labels, Gemini live
+diagnosis and deployment remain deferred. Next: V2-09 bounded read-only GitHub
+repository context with strict path validation and untrusted content handling.

@@ -272,28 +272,33 @@ CI installs both provider extras. No real API keys are used by automated tests.
 
 ## Agent HTTP API (T11)
 
-`POST /api/v1/agent/chat` accepts `message` and optional `profile_id`. It is
+`POST /api/v1/agent/chat` accepts `message`, optional `profile_id`, and optional `thread_id`. It is
 **disabled by default**. In the server terminal, set `AGENT_ENABLED=true` plus
 process variables `LLM_PROVIDER`, `LLM_MODEL`, and the matching API key, then
 restart Uvicorn. These provider variables must be in the server process;
 setting them in a different terminal does not affect an already-running server.
 No model requests happen during startup or health checks.
 
-The API returns `thread_id` (a per-turn identifier), `memory_enabled=false`,
+The API returns a reusable `thread_id`, `memory_enabled=true`,
 `response` (summary, recommendations, tools_used, citations), `agent_status`
-(success/partial), and `failure_codes`. Passing `thread_id` in a request is
-rejected until memory is implemented. Missing profiles return 404, invalid
-inputs 422, concurrent turns 429, and disabled/setup/failed agent turns 503.
+(success/partial), and `failure_codes`. Send the same `thread_id`, session cookie,
+and selected `profile_id` on follow-up requests. Missing, expired, foreign, or
+profile-mismatched threads return 404 before provider construction. Invalid
+inputs return 422, concurrent turns 429, and disabled/setup/failed turns 503.
+Only successful exchanges enter a rolling six-message SQLite history with a
+seven-day idle TTL. Resetting the session deletes it. See
+[conversation memory](docs/agent-memory.md) for retention and truncation details.
 Partial turns with a valid profile attempt local recommendation fallback;
 fully successful turns return tool-grounded prose, not fabricated structured
 recommendations. Local fallback writes normal recommendation history.
 
-One turn is allowed at a time per process, with five tool calls, a 30-second
-async deadline and provider limits described above. These are usage controls,
-not currency caps. Keep the server on 127.0.0.1 with one worker; no authentication,
-per-user quota or public-host billing protection is implemented. Health's
+One turn is allowed at a time per process, with an additional SQLite lease per
+thread across workers. Every run retains the four-model-call, five-tool-call,
+30-second deadline and provider output limits. The HTTP API requires explicit
+[provider spending allowances](docs/agent-spend-controls.md); these application
+controls do not guarantee a provider billing hard stop. Health's
 `llm_available=false` remains conservative: no live-provider readiness probe is
-performed, and it must not be interpreted as proof that configured keys fail.
+performed. Hosted deployment and unrestricted public paid access remain pending.
 
 The CLI now reports missing optional dependencies separately from configuration
 errors. Missing `langchain_openai` caused the observed Nebius setup failure;

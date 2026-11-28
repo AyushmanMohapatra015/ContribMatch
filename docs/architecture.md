@@ -27,7 +27,7 @@ administrative titles are omitted from personalized results, not general search.
 
 Profiles contain stated skills and public repository signals, not verified
 proficiency. Scores are heuristics, not qualification probabilities. Issue data
-is a snapshot. Agent memory is disabled; tools use local IDs separately from
+is a snapshot. Agent memory stores six bounded session-owned messages in SQLite; tools use local IDs separately from
 GitHub issue numbers. Providers are replaceable and optional. Restricted-demo
 mode gates access with a shared password and disables paid agents.
 
@@ -42,4 +42,5 @@ Browser profiles, recommendations and agent profile evidence are session-owned
 with signed cookies and reset/expiry. Offline CLI/evaluation is an explicitly
 trusted local boundary. See docs/sessions.md for schema migration and deployment
 settings. Per-IP limits are process-local request quotas; persistent provider
-spending reservations remain V2-07. No unrestricted public release is implied.
+spending reservations gate HTTP agent calls (V2-07). See
+[conversation memory](agent-memory.md) for V2-08 retention and ownership. No unrestricted public release is implied.

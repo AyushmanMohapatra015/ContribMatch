@@ -22,7 +22,7 @@ class DatabaseTests(unittest.TestCase):
     def test_initialization_and_constraints(self):
         self.db.commit()
         initialize(self.db)
-        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],4)
+        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],5)
         self.assertEqual(self.db.execute('PRAGMA foreign_keys').fetchone()[0],1)
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE issues SET state='invalid'")
@@ -66,7 +66,7 @@ class DatabaseTests(unittest.TestCase):
         self.db.execute('PRAGMA user_version=1')
         initialize(self.db)
         self.assertEqual(self.db.execute('SELECT title FROM issues WHERE id=1').fetchone()[0],'python testing')
-        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],4)
+        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],5)
         self.vector()
         self.db.execute("UPDATE repositories SET topics='[\"testing\"]' WHERE id=1")
         self.assertEqual(self.db.execute('SELECT count(*) FROM issue_vectors').fetchone()[0],0)

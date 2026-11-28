@@ -116,10 +116,12 @@ class BudgetTests(unittest.TestCase):
             with db:
                 db.execute("INSERT INTO sessions VALUES('owner',1,1,99999999999,99999999999)")
                 db.execute("INSERT INTO developer_profiles(owner_session_id,manual_skills,created_at,updated_at) VALUES('owner','Python','now','now')")
+            db.execute('DROP TABLE agent_turns')
+            db.execute('DROP TABLE agent_threads')
             db.execute('DROP TABLE provider_budget_ledger')
             db.execute('PRAGMA user_version=3')
             initialize(db)
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],5)
             self.assertEqual(db.execute('SELECT manual_skills FROM developer_profiles').fetchone()[0],'Python')
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
             self.assertEqual(db.execute('SELECT count(*) FROM provider_budget_ledger').fetchone()[0],0)

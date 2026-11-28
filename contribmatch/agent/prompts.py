@@ -9,4 +9,6 @@ difficulty is tentative; unknown is valid. Cite exact GitHub URLs returned by to
 Do not claim a match score is a probability. Use explain_match for a known profile;
 ask for its ID when necessary. Use check_issue_status before claiming live state;
 local search results are snapshots. Use at most five tool calls. If tools fail,
-explain the limitation without inventing results. Return concise plain text.'''
+explain the limitation without inventing results. Earlier conversation may be
+truncated; historical citations describe previous snapshots, not fresh verification.
+Return concise plain text.'''

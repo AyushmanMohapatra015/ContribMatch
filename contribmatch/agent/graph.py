@@ -122,12 +122,21 @@ def build_graph(model, tools):
     return graph.compile()
 
 
-async def run_agent(model, tools, prompt: str, *, timeout=30):
-    from langchain_core.messages import HumanMessage, ToolMessage
+async def run_agent(model, tools, prompt: str, *, timeout=30, history=()):
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
     if not prompt.strip() or len(prompt) > 4000:
         raise ValueError('Prompt must contain 1 to 4000 characters')
-    state = {'messages': [HumanMessage(content=prompt)], 'calls': 0, 'partial': False,
+    previous = [HumanMessage(content=item['content']) if item['role'] == 'user'
+                else AIMessage(content=item['content']) for item in history]
+    # Drop oldest complete exchanges when the current prompt needs more room.
+    # The same guard is checked again before every provider call, including tools.
+    while previous and sum(len(str(item).encode('utf-8')) for item in
+                           [SystemMessage(content=SYSTEM), *previous, HumanMessage(content=prompt)]) > MAX_INPUT_TOKENS:
+        previous = previous[2:]
+    kept = history[len(history)-len(previous):] if previous else ()
+    historical_citations = {url for item in kept for url in json.loads(item.get('citations', '[]'))}
+    state = {'messages': [*previous, HumanMessage(content=prompt)], 'calls': 0, 'partial': False,
              'errors': [], 'model_calls': 0, 'input_tokens': 0, 'output_tokens': 0,
              'usage_complete': True}
     latest = state
@@ -143,7 +152,7 @@ async def run_agent(model, tools, prompt: str, *, timeout=30):
         exception_origin = frames[-1].name if frames else None
         latest = dict(latest, partial=True, errors=[*latest['errors'], failure_code(exc)])
     evidence = '\n'.join(str(m.content) for m in latest['messages'] if isinstance(m, ToolMessage))
-    observed = sorted(set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
+    observed = sorted(historical_citations | set(re.findall(r'https://github\.com/[^\s"<>]+', evidence)))
     last = latest['messages'][-1]
     content = last.content if getattr(last, 'type', '') == 'ai' and not getattr(last, 'tool_calls', []) else ''
     if isinstance(content, list):
