@@ -216,3 +216,16 @@ Bookworm/OpenSSL3.0.22 reaches PyPI with default TLS. Selected supported
 python:3.11-slim-bookworm without TLS overrides. Removed temporary MTU network.
 Rebuild now passed Torch and local-package metadata stages; dependencies are
 downloading normally. All 67 offline tests pass. Full build/memory still running.
+
+## Verified Docker results — 2026-11-28
+
+Assistant took over network/build commands at user request. Bookworm base
+fix built successfully with default TLS; all 67 regressions pass. Local real
+model workloads passed at 2GiB (peak814460928 bytes) and512MiB (peak417738752),
+no OOM, health healthy. Warm p95 1.254s/1.437s; each run five profiles and25
+warm searches, including5 concurrent. Agent disabled; no paid requests.
+Stopped test containers/removed temporary network; preserved original DB,
+backup and image. PR #12's source CI passed all4 jobs. docs/memory-results.md
+records reproducible evidence/limits. Packaging/search memory gates achieved;
+agent-inclusive memory and Render deployment remain pending. Next: evaluation
+(T15) and remaining deployment decisions, rather than more blind network retries.

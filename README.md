@@ -338,3 +338,8 @@ See [docs/docker-memory.md](docs/docker-memory.md) for build, WAL-safe snapshot,
 2 GB baseline and 512 MB workload commands. The container uses CPU embeddings,
 a non-root single worker, separate database copy and disabled agent. Actual
 image build and memory measurements are pending; no hosting tier is verified.
+
+Docker update (2026-11-28): the Bookworm-based image built successfully and
+both 2 GiB and 512 MiB local search/profile workloads passed with no OOM.
+See [measured memory results](docs/memory-results.md). Agent-inclusive memory
+and cloud deployment remain unverified; this supersedes earlier build-pending notes.
