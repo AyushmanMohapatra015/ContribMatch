@@ -229,3 +229,11 @@ backup and image. PR #12's source CI passed all4 jobs. docs/memory-results.md
 records reproducible evidence/limits. Packaging/search memory gates achieved;
 agent-inclusive memory and Render deployment remain pending. Next: evaluation
 (T15) and remaining deployment decisions, rather than more blind network retries.
+
+## T15 — evaluation infrastructure and roadmap policy
+
+Added snapshot preparation, five synthetic profiles, 150 blind human judgments,
+shared-pool baselines and guarded metrics reporting. Added exact administrative
+title exclusion to personalized ranking without changing weights. Confirmed
+FastAPI Roadmap moved out of profile 1 recommendations; LangChain #41761 is first.
+No paid calls or fabricated labels. Human evaluation pending.

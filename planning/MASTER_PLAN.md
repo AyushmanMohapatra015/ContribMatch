@@ -1615,3 +1615,11 @@ If Gemini free tier proves insufficient, paid tier backup: ~$2–5 for developme
 ---
 
 *This plan was reviewed and marked FINAL on 2026-11-26.*
+
+## T15 implementation amendment — 2026-11-28
+
+The executable evaluation protocol is docs/evaluation.md. It supersedes earlier
+evaluation dataset sizing: five synthetic profiles, 30 pooled candidates each,
+90 development and 60 held-out human judgments. Compare seven methods including
+personalized before/after the title policy. Reports describe pool ranking, not
+full-index recall. Human labels are mandatory; evaluation results remain pending.

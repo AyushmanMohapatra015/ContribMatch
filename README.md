@@ -343,3 +343,10 @@ Docker update (2026-11-28): the Bookworm-based image built successfully and
 both 2 GiB and 512 MiB local search/profile workloads passed with no OOM.
 See [measured memory results](docs/memory-results.md). Agent-inclusive memory
 and cloud deployment remain unverified; this supersedes earlier build-pending notes.
+
+## Recommendation evaluation (T15)
+
+See [evaluation instructions](docs/evaluation.md) for frozen candidate pools,
+blind resumable human labeling, baselines and nDCG/MRR/Hit reports. Human quality
+measurements remain pending. Administrative roadmap titles are now excluded
+from personalized recommendations; general search still includes them.

@@ -1,0 +1,37 @@
+"""Report per-profile and mean ranking metrics only for complete human labels."""
+import argparse
+import json
+import statistics
+from pathlib import Path
+
+from contribmatch.eval.metrics import metrics
+
+
+def evaluate(data,split):
+    reports=[]
+    for profile in data['profiles']:
+        if profile['split']!=split:
+            continue
+        labels={item['id']:item['label'] for item in profile['candidates']}
+        if any(value is None for value in labels.values()):
+            raise ValueError(f"Missing human judgments for {profile['name']}; no metrics reported")
+        scores={name:metrics(order,labels) for name,order in profile['rankings'].items()}
+        random_scores=[metrics(order,labels) for order in profile['random_orders']]
+        scores['random']={key:statistics.mean(result[key] for result in random_scores) for key in random_scores[0]}
+        reports.append({'profile':profile['name'],'scores':scores,
+                        'pool_coverage':profile['full_index_top10_pool_coverage']})
+    if not reports:
+        raise ValueError('No profiles in requested split')
+    mean={method:{key:statistics.mean(row['scores'][method][key] for row in reports)
+                  for key in next(iter(reports[0]['scores'].values()))}
+          for method in reports[0]['scores']}
+    return {'split':split,'profiles':reports,'mean':mean,
+            'limitation':'Small curated candidate pools; not full-index recall or statistical proof.'}
+
+
+if __name__ == '__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--data',default='data/evaluation-v1/judgments.json')
+    parser.add_argument('--split',choices=['dev','held_out'],default='dev')
+    args=parser.parse_args()
+    print(json.dumps(evaluate(json.loads(Path(args.data).read_text(encoding='utf-8')),args.split),indent=2))

@@ -228,3 +228,11 @@ backup and image. PR #12's source CI passed all4 jobs. docs/memory-results.md
 records reproducible evidence/limits. Packaging/search memory gates achieved;
 agent-inclusive memory and Render deployment remain pending. Next: evaluation
 (T15) and remaining deployment decisions, rather than more blind network retries.
+
+## T15 update — 2026-11-28
+
+PR #12 passed all four CI jobs and was merged. T15 tooling and roadmap regression
+fix are implemented on feat/retrieval-evaluation. See docs/evaluation.md.
+Next: prepare the frozen local bundle, label development then held-out pairs,
+return both reports for review. T15 quality acceptance remains pending human
+labels; do not claim measured gains. No provider calls required.
