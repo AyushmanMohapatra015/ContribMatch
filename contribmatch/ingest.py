@@ -10,6 +10,7 @@ from contribmatch.database import connect, initialize
 from contribmatch.github_probe import SEED_REPOS
 from contribmatch.services.github_client import GitHubClient, GitHubError
 from contribmatch.services.ingest import IngestionError, ingest_repository
+from contribmatch.services.sync import corpus_status, sync_repository
 
 
 async def run(args):
@@ -19,10 +20,16 @@ async def run(args):
     failures = 0
     try:
         initialize(db)
+        if args.status:
+            print(json.dumps({'repositories':corpus_status(db)}))
+            return 0
         async with GitHubClient() as client:
             for repo in dict.fromkeys(part.strip() for part in args.repos.split(',')):
                 try:
-                    result = await ingest_repository(client, db, repo, limit=args.limit, since=args.since)
+                    if args.incremental:
+                        result = await sync_repository(client, db, repo, limit=args.limit)
+                    else:
+                        result = await ingest_repository(client, db, repo, limit=args.limit, since=args.since)
                     result['rate_limit'] = client.rate_limit
                     print(json.dumps(result), flush=True)
                 except (GitHubError, IngestionError, ValueError) as exc:
@@ -45,7 +52,11 @@ def main():
     parser.add_argument('--limit', type=int, default=500, help='Maximum non-PR issues per repo')
     parser.add_argument('--path', default=os.getenv('DATABASE_PATH', 'data/contribmatch.db'))
     parser.add_argument('--since', help='Explicit timezone-aware timestamp; fetches open and closed changes')
+    parser.add_argument('--incremental',action='store_true',help='Resume persisted per-repo windows with closure updates')
+    parser.add_argument('--status',action='store_true',help='Show local corpus counts/watermarks without network calls')
     args = parser.parse_args()
+    if args.incremental and args.since:
+        parser.error('--incremental and --since are mutually exclusive')
     if args.limit < 1 or not all(part.strip() for part in args.repos.split(',')):
         parser.error('Provide nonempty repositories and a positive --limit')
     try:

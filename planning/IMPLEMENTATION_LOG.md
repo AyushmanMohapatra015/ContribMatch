@@ -290,3 +290,13 @@ fabricated labels, skip/undo/resume and interruption persistence. 82 tests and
 SQLite verification passed; paid provider/model downloads not used. Human labels
 and quality comparisons remain pending. Planning files are draft evidence,
 not verification of external subscription terms or public-release readiness.
+
+## V2-04 first slice: resumable freshness — 2026-11-28
+
+At user request checkpointed evaluation instead of manufacturing ratings. Added
+persisted ingestion sync state, five-minute overlap, oldest-stored-update fallback
+for prior snapshots, non-PR limit lookahead, all-state deltas and fail-closed
+truncation. Added local corpus status and operational documentation. Store then
+checkpoint ordering allows safe retry after interruption; bootstrap caps explicit.
+Actual GitHub refresh and broader corpus collection delegated as long commands;
+no claims of expanded data, measured ranking gain, or full upstream reconciliation.

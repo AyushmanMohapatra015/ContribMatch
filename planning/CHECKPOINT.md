@@ -291,3 +291,16 @@ Next: user rates compact batch, then eval.run --data ... --output ...; measure
 V2-02 changes against frozen baseline after labels, not against historical v1.
 If adopting a new encoder later, final evaluation must follow that choice.
 Restricted-demo still prohibits enabled agent until explicitly changed/tested.
+
+## V2 evaluation deferred; independent freshness work — 2026-11-28
+
+User explicitly deferred human labeling. Keep data/evaluation-v2-dev untouched;
+V2-01 human baseline and measured V2-02 ablations remain pending, not complete.
+Advanced independent V2-04 slice: --incremental per-repo persisted overlap windows,
+closure reconciliation, truncation detection without checkpoint advancement,
+and --status local counts. New bootstrap snapshots may be capped explicitly.
+Added docs/corpus-sync.md with copied-DB user-run network/indexing commands.
+Broader corpus expansion/actionability fields are still pending. No live refresh,
+paid calls or evaluation labels performed. PR #17 has four green CI jobs; next
+branch is stacked on it until parent integration. Local tests cover closure vector
+invalidation, repeat sync, overflow and failed-request checkpoint preservation.
