@@ -1,0 +1,17 @@
+services:
+  app:
+    image: contribmatch:local
+    build: .
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      DATABASE_PATH: /data/contribmatch.db
+      AGENT_ENABLED: "false"
+      LANGSMITH_TRACING: "false"
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./data/docker-seed:/data
+    mem_limit: ${CONTRIBMATCH_MEMORY:-2g}
+    memswap_limit: ${CONTRIBMATCH_MEMORY:-2g}
+    cpus: 1.0
+    init: true

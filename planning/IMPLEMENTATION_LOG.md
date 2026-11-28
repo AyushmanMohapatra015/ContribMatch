@@ -178,3 +178,54 @@ public signals ask for manual input. Safe constructor failure and busy encoder
 fallback avoid raw exceptions/unbounded fallback waits. UI waits bound to 90s,
 consent reset at paid submit, source timestamps shown per card. No paid retries
 or calls. Reliability matrix records deferred ranking/UX checks and plan changes.
+
+## T14 packaging checkpoint
+
+PR #11 merged after four passing CI jobs. Added non-root CPU Docker image,
+allowlisted context, localhost Compose on 8002, separate WAL-safe DB backup,
+real local embedding workload and cgroup memory/state diagnostics. Compose
+config validates. Docker engine was not running, so no image build or memory
+measurement is claimed. User runs docs/docker-memory.md at 2GB then 512MB;
+agent stays off, no credentials passed. Render deployment is still pending.
+Three helper tests pass. README encoding normalized to UTF-8 for reliable edits.
+
+Docker build follow-up: user build reached dependency installation, then failed
+on files.pythonhosted.org filelock metadata (15-second read timeout), not an
+observed compatibility failure. Increased pip timeout to 120 seconds/retries 5,
+added BuildKit pip cache mounts and separate Torch layer. User cached rebuild
+and actual memory gate remain pending. No paid provider requests involved.
+
+Second Docker retry: CPU Torch installed successfully; isolated setuptools
+bootstrap then failed with TLS EOF to pypi.org. Docker now checks the existing
+setuptools>=68 backend and installs without build isolation. Offline local
+wheel build (--no-deps --no-index --no-build-isolation) passed, as did Compose
+validation. Actual Linux image retry/memory gate still pending; user should
+run the documented short PyPI HTTPS probe before spending time on the rebuild.
+
+Docker network diagnosis: plain container PyPI TLS handshake times out even
+with IPv4 forced. Windows urllib PyPI succeeds (200), Docker example.com HTTPS
+succeeds (200), DNS IPv4 results match, and both report no urllib proxy types.
+This is a selective Docker-to-PyPI connectivity failure, not evidence of a
+package incompatibility. Pause long builds; restart Docker Desktop/retest,
+then compare a trusted alternate network before changing app dependencies.
+Do not disable TLS or reset/prune Docker data. Memory gate remains pending.
+
+Network root-cause isolation: default Trixie/OpenSSL3.5.9 PyPI handshake
+fails, but TLS1.2 and P-256 diagnostics succeed with certificate validation.
+Bookworm/OpenSSL3.0.22 reaches PyPI with default TLS. Selected supported
+python:3.11-slim-bookworm without TLS overrides. Removed temporary MTU network.
+Rebuild now passed Torch and local-package metadata stages; dependencies are
+downloading normally. All 67 offline tests pass. Full build/memory still running.
+
+## Verified Docker results — 2026-11-28
+
+Assistant took over network/build commands at user request. Bookworm base
+fix built successfully with default TLS; all 67 regressions pass. Local real
+model workloads passed at 2GiB (peak814460928 bytes) and512MiB (peak417738752),
+no OOM, health healthy. Warm p95 1.254s/1.437s; each run five profiles and25
+warm searches, including5 concurrent. Agent disabled; no paid requests.
+Stopped test containers/removed temporary network; preserved original DB,
+backup and image. PR #12's source CI passed all4 jobs. docs/memory-results.md
+records reproducible evidence/limits. Packaging/search memory gates achieved;
+agent-inclusive memory and Render deployment remain pending. Next: evaluation
+(T15) and remaining deployment decisions, rather than more blind network retries.
