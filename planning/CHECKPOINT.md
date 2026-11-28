@@ -304,3 +304,19 @@ Broader corpus expansion/actionability fields are still pending. No live refresh
 paid calls or evaluation labels performed. PR #17 has four green CI jobs; next
 branch is stacked on it until parent integration. Local tests cover closure vector
 invalidation, repeat sync, overflow and failed-request checkpoint preservation.
+
+## V2-04 repository expansion — 2026-11-28
+
+PR #18 all four CI jobs passed. User live sync successfully reconciled Ruff;
+then unauthenticated quota stopped FastAPI and left three repos unattempted.
+Copied DB verified locally: 969 stored, 758 open, 758 vectors; only Ruff has a
+sync watermark. Embedding the successful subset was safe, but does not establish
+complete refresh. Added opt-in baseline/additional/expanded sets (5/10/15),
+validated repo names, offline list, auth-presence guard and unattempted counts.
+Verified candidate metadata via official GitHub API; excluded disabled trackers
+Django and golang/tools, added Go/Java alternatives. Actual expanded collection,
+indexing and >=2,500 volume gate remain user-run and unverified. Original DB,
+evaluation labels and frozen baseline untouched. Actionability fields and
+expanded evaluation sampling remain pending V2-04 work. docs/corpus-sync.md has
+safe token reuse and long commands. No-mistakes executable remains unavailable;
+normal tests/SQLite gate and CI used instead.

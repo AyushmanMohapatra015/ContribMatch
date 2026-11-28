@@ -300,3 +300,13 @@ truncation. Added local corpus status and operational documentation. Store then
 checkpoint ordering allows safe retry after interruption; bootstrap caps explicit.
 Actual GitHub refresh and broader corpus collection delegated as long commands;
 no claims of expanded data, measured ranking gain, or full upstream reconciliation.
+
+## V2-04 expansion configuration — 2026-11-28
+
+Reviewed PR18 CI and verified partial live copied-corpus results. Added opt-in
+15-repo corpus with 10 new choices after official API metadata checks, preserving
+baseline defaults. CLI lists selections offline, validates names before opening
+DB, can require a local token, and reports repos never attempted after failure.
+Tests cover set semantics, malformed/duplicate inputs, parser conflicts,
+non-mutating auth refusal and quota-stop summaries. Long collection/indexing
+commands delegated; no live corpus expansion or quality gain claimed.
