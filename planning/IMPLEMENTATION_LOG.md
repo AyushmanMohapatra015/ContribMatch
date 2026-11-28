@@ -194,3 +194,10 @@ on files.pythonhosted.org filelock metadata (15-second read timeout), not an
 observed compatibility failure. Increased pip timeout to 120 seconds/retries 5,
 added BuildKit pip cache mounts and separate Torch layer. User cached rebuild
 and actual memory gate remain pending. No paid provider requests involved.
+
+Second Docker retry: CPU Torch installed successfully; isolated setuptools
+bootstrap then failed with TLS EOF to pypi.org. Docker now checks the existing
+setuptools>=68 backend and installs without build isolation. Offline local
+wheel build (--no-deps --no-index --no-build-isolation) passed, as did Compose
+validation. Actual Linux image retry/memory gate still pending; user should
+run the documented short PyPI HTTPS probe before spending time on the rebuild.

@@ -13,7 +13,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 COPY pyproject.toml ./
 COPY contribmatch ./contribmatch
 RUN --mount=type=cache,target=/root/.cache/pip \
-    python -m pip install '.[embeddings,agent,nebius]' \
+    python -c "import setuptools; assert int(setuptools.__version__.split('.')[0]) >= 68" \
+    && python -m pip install --no-build-isolation '.[embeddings,agent,nebius]' \
     && python -m pip check
 # Explicit public-model download at build time; no API keys or data in image.
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2',device='cpu',cache_folder='/opt/models')"

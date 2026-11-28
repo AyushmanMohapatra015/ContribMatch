@@ -87,3 +87,19 @@ retries, uses BuildKit package cache mounts, and separates Torch from applicatio
 installation. This does not fix a blocked network, but avoids premature timeout
 and preserves reusable downloads. Retry the normal cached build; do not prune
 or pass --no-cache. Never bypass TLS verification or use untrusted mirrors.
+
+If a retry installs Torch but fails fetching setuptools in build isolation, the
+image now reuses its existing setuptools backend (version checked against the
+project requirement) with --no-build-isolation. This avoids a redundant backend
+download, not the need to reach PyPI for application dependencies. A TLS EOF is
+not proof that setuptools is unavailable or incompatible.
+
+Before another long retry, check normal TLS access from the cached base image:
+
+```powershell
+docker run --rm python:3.11-slim python -c "import urllib.request; r=urllib.request.urlopen('https://pypi.org/simple/setuptools/',timeout=20); print('PyPI HTTPS status:',r.status)"
+```
+
+If this fails, stop and inspect Docker Desktop proxy/network settings or try a
+different trusted network. Do not use --trusted-host or disable certificate
+validation. Once connectivity works, run the normal cached build command.
