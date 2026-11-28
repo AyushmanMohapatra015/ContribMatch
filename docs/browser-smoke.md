@@ -36,3 +36,18 @@ use fresh isolated browser contexts, not the user's normal browsing profile.
 The runner creates a localhost server and closes its browser/server/database.
 It exits nonzero on failure. Browser binaries are an explicit download, never
 a paid LLM call. Run without Python optimization flags (assertions are used).
+
+## Enabled-agent consent and fallback (zero paid calls)
+
+```powershell
+.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --check-enabled-agent
+```
+
+This Edge-only scenario starts a separate synthetic app with agent_enabled=true
+and a deliberately failing provider factory. It checks issue-button prompt IDs,
+required consent (no provider attempt before consent), real HTTP 503 partial
+response rendering, local fallback cards and consent reset. Passed locally.
+It does not test generated success content from a live paid provider.
+The real GitHub-username UI path also passed separately against the rebuilt
+container with the cached CPU model and copied database; that online check is
+not part of the offline harness.

@@ -45,3 +45,23 @@ and the complete app/model build succeeded. No host security settings or
 persistent TLS overrides were changed. The exact network intermediary causing
 the compatibility issue is unknown. Temporary diagnostic network and workload
 containers were removed; image and database copy were retained.
+
+## Rebuilt v1 image verification — 2026-11-28
+
+Image: sha256:bccb7b9b95c335091d04ec23cafb8fdbf23b0c055e98ddf67061c1846f8468a6
+(real image contains restricted-demo settings).
+At 2GiB: workload PASS, cold search 4.604s, 25 warm searches p50 .159s /
+p95 .517s, five profiles created. Peak cgroup memory 589299712 bytes
+(about 562MiB), OOMKilled=false, oom/oom_kill counters zero, healthy.
+This rebuilt image has NOT been retested at 512MiB; the older image's 512MiB
+pass does not establish that result for this image.
+
+Real public GitHub username AyushmanMohapatra015 plus manual Python skills
+was submitted through Edge to the container UI; real cached CPU embeddings
+returned recommendations. Only the copied database was modified. A synthetic
+profile and indexed recommendations survived a container restart.
+
+A separate temporary container with network=none and synthetic access password
+verified unauthenticated health=200, docs=401, authenticated docs=200 and
+agent POST=503. The temporary container was removed. No provider calls.
+Cloud storage/HTTPS/billing remain deferred and unverified.

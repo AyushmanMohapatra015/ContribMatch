@@ -1,7 +1,7 @@
 # Docker packaging and memory gate
 
-Docker Desktop must be running with Linux containers. The original engine was
-not running, so the image build and memory gate are pending user execution.
+Docker Desktop must be running with Linux containers. Build and local memory
+verification have passed; see memory-results.md for image-specific evidence.
 No Render tier is chosen from estimates. No paid provider is called here.
 
 ## Prepare and build (PowerShell)
