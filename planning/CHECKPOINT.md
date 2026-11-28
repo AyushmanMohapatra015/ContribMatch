@@ -200,3 +200,11 @@ setuptools>=68 backend and installs without build isolation. Offline local
 wheel build (--no-deps --no-index --no-build-isolation) passed, as did Compose
 validation. Actual Linux image retry/memory gate still pending; user should
 run the documented short PyPI HTTPS probe before spending time on the rebuild.
+
+Docker network diagnosis: plain container PyPI TLS handshake times out even
+with IPv4 forced. Windows urllib PyPI succeeds (200), Docker example.com HTTPS
+succeeds (200), DNS IPv4 results match, and both report no urllib proxy types.
+This is a selective Docker-to-PyPI connectivity failure, not evidence of a
+package incompatibility. Pause long builds; restart Docker Desktop/retest,
+then compare a trusted alternate network before changing app dependencies.
+Do not disable TLS or reset/prune Docker data. Memory gate remains pending.
