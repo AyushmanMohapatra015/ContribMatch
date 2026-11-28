@@ -93,3 +93,37 @@ bootstrap is expected; reruns resume deltas, not older uncollected issues. No
 paid model calls occur. Frozen evaluation artifacts remain untouched. The local
 evaluation preparer still has its historical 1,000-vector bound; expanding its
 sampling support is a separate prerequisite before evaluating the larger corpus.
+
+## V2-04 verified corpus and actionability contract — 2026-11-28
+
+User-run authenticated collection and local CPU indexing completed without repo
+failures. Read-only local verification confirms data/corpus-v2.db contains:
+15 repositories, 3,685 stored issues (including closed), 3,007 open non-PR issues,
+3,007 open-issue vectors and 15 sync watermarks. The >=2,500 / >=15 corpus gate
+is met for this copied snapshot. Several bootstraps were capped at 250; this is
+not complete GitHub coverage. Default data/contribmatch.db and frozen evaluations
+remain separate. No measured ranking quality gain is implied.
+
+Recommendation results now expose additive fields:
+
+| Field | Meaning |
+|---|---|
+| updated_at | GitHub issue update time in the stored snapshot |
+| freshness_bucket | Exact elapsed update age at generated_at: <=30 days active, >30 through 90 quiet, >90 stale |
+| assignee_count | Number of assignees recorded in the snapshot |
+| comments_count | Recorded comment count |
+| score_components | Existing transparent scoring factors; weights unchanged |
+
+Recency uses elapsed 24-hour days rather than calendar-date rounding; future
+update timestamps clamp age to zero consistently with the existing ranker.
+These names are recency buckets, not proof of maintainer activity, current issue
+availability or ease. Zero assignees does not mean nobody is working on an issue;
+comments do not establish difficulty. indexed_at is an ingestion/content indexing
+observation, not a guarantee of the latest successful live status check.
+Difficulty remains label-based beginner/unknown, and estimated_effort stays null.
+No new difficulty inference or ranking-weight change is introduced. UI badges and
+filters remain V2-10; repo-context tools remain a later task.
+
+No reingestion, embedding, download or migration is required for these response
+fields. To use the expanded copy locally, set DATABASE_PATH=data/corpus-v2.db in
+the server's terminal before starting it. Keep AGENT_ENABLED=false for this check.

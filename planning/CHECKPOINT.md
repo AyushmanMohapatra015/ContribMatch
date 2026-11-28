@@ -320,3 +320,19 @@ evaluation labels and frozen baseline untouched. Actionability fields and
 expanded evaluation sampling remain pending V2-04 work. docs/corpus-sync.md has
 safe token reuse and long commands. No-mistakes executable remains unavailable;
 normal tests/SQLite gate and CI used instead.
+
+## V2-04 completion — 2026-11-28
+
+PR #19 passed all four CI jobs. Reviewed user expansion output and verified the
+copied DB directly: 15 repos, 3,685 stored / 3,007 open issues, 3,007 vectors,
+15 sync watermarks; no collection failures. V2-04 corpus volume/freshness workflow
+and actionability API deliverables achieved for data/corpus-v2.db, not the default
+v1 DB. Some bootstrap snapshots capped; no complete-backlog claim. Added required
+RecommendationResult fields updated_at, freshness_bucket, assignee_count and
+comments_count; retained existing score_components and weights. Recency thresholds
+<=30 / <=90 days are exact elapsed-time snapshot observations. Difficulty unknown
+and null effort remain conservative. Tests cover boundaries, counts and API
+updates. All 90 tests and SQLite gate pass. UI presentation remains V2-10.
+Evaluation V2-01 labels and V2-02 measured ablations stay explicitly deferred;
+expanded-corpus evaluation preparation still needs a separate >1,000-item design.
+No paid/network calls or original/evaluation DB modifications this task.

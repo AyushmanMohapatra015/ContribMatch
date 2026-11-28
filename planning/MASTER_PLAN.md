@@ -1827,3 +1827,11 @@ full-index recall. Human labels are mandatory; evaluation results remain pending
 2. **Nebius & Render balances/controls:** What are your current Nebius Token Factory balance and console spend-limit options (hard cap vs auto-charge threshold), and your Render credit balance/expiry/SKU eligibility?
 3. **Human labeling availability:** Can you spend ~45–60 min on Day 1 (`30–40` dev pairs) and ~1 hour on Day 4 (`40–60` fresh final pairs)?
 4. **Toloka / Tandem (optional):** Only if you want Toloka considered for `V2-03b`, share your Toloka tier/coding-filter access (and clarify Tandem if applicable); otherwise both remain excluded from the committed path.
+
+### V2-04 execution status — 2026-11-28
+
+Complete for the separately maintained data/corpus-v2.db snapshot: 15 repos,
+3,007 open issues and matching vectors, all sync watermarks; incremental CLI and
+snapshot actionability API fields verified. See planning/CHECKPOINT.md and
+docs/corpus-sync.md. Capped bootstrap coverage and deferred evaluation remain
+explicit. This update does not mark earlier V2-01/V2-02 quality work complete.

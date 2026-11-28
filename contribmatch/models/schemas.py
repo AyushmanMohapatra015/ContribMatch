@@ -65,7 +65,7 @@ class RecommendationResult(BaseModel):
     repo: str
     number: int
     title: str
-    match_score: float
+    match_score: float = Field(description='Heuristic ranking score, not a qualification or acceptance probability')
     score_components: dict[str, float]
     difficulty: str
     estimated_effort: str | None
@@ -73,6 +73,11 @@ class RecommendationResult(BaseModel):
     html_url: str
     labels: list[str]
     indexed_at: str
+    updated_at: str = Field(description='Issue update timestamp in the stored GitHub snapshot')
+    freshness_bucket: Literal['active', 'quiet', 'stale'] = Field(
+        description='Issue update age at generation: <=30 days active, <=90 quiet, otherwise stale; not live status')
+    assignee_count: int = Field(ge=0, description='Snapshot assignee count; zero does not prove nobody is working on it')
+    comments_count: int = Field(ge=0, description='Snapshot comment count; not a difficulty or maintainer responsiveness estimate')
 
 
 class RecommendationResponse(BaseModel):

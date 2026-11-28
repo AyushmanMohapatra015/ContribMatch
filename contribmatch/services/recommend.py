@@ -73,6 +73,10 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
         results.append({'issue_id': row['id'], 'repo': row['full_name'], 'number': row['number'],
                         'title': row['title'], 'html_url': row['html_url'], 'labels': labels,
                         'indexed_at': row['indexed_at'],
+                        'updated_at': row['updated_at'],
+                        'freshness_bucket': 'active' if age <= 30 else 'quiet' if age <= 90 else 'stale',
+                        'assignee_count': len(assigned),
+                        'comments_count': row['comments_count'] or 0,
                         'match_score': score, 'score_components': components, 'difficulty': difficulty,
                         'estimated_effort': None,
                         'explanation': f"Repository language: {row['language'] or 'unknown'}. "

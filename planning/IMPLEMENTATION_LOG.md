@@ -310,3 +310,15 @@ DB, can require a local token, and reports repos never attempted after failure.
 Tests cover set semantics, malformed/duplicate inputs, parser conflicts,
 non-mutating auth refusal and quota-stop summaries. Long collection/indexing
 commands delegated; no live corpus expansion or quality gain claimed.
+
+## V2-04 actionability completion — 2026-11-28
+
+Verified expanded copied corpus gate at 15 repositories / 3,007 open vectors and
+issues with persisted sync watermarks. Added additive recommendation schema/service
+fields for stored issue update time, elapsed recency bucket, snapshot assignees
+and comment counts; preserved ranking formula and existing score components.
+No effort or difficulty inference added. Ninety offline tests and SQLite gate
+passed, including exact 30/90-day boundaries, future clamp, API serialization,
+assignment/comment refresh and unchanged scoring contract. Recorded coverage
+limits and separation from original corpus/evaluation artifacts in corpus-sync.md.
+No additional install/index/network workload required for the field addition.
