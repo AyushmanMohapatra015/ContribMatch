@@ -1,0 +1,37 @@
+# Implemented architecture
+
+```mermaid
+flowchart LR
+    GH[GitHub API] --> Ingest[Bounded issue ingestion]
+    Ingest --> DB[(SQLite issues and repositories)]
+    DB --> FTS[FTS5 keyword index]
+    DB --> Embed[Cached CPU MiniLM embeddings]
+    Embed --> Vec[sqlite-vec]
+    FTS --> Search[Keyword / semantic / hybrid RRF]
+    Vec --> Search
+    Profile[Manual skills / public repository signals] --> PV[Stored profile vector]
+    PV --> Rank[Heuristic personalized ranking]
+    Search --> Rank
+    Rank --> API[FastAPI]
+    API --> UI[Packaged browser UI]
+    UI --> Agent[Optional bounded LangGraph agent]
+    Agent --> Tools[Read-only evidence tools]
+    Agent --> Provider[Optional Gemini / Nebius]
+```
+
+Storage and invalidation are defined in `contribmatch/schema.sql`; source changes
+invalidate stale embeddings before reindexing. Keyword search remains available
+without loading the cached embedding model. Search uses RRF; personalized ranking
+adds semantic, skill/label, difficulty, recency and engagement signals. Exact
+administrative titles are omitted from personalized results, not general search.
+
+Profiles contain stated skills and public repository signals, not verified
+proficiency. Scores are heuristics, not qualification probabilities. Issue data
+is a snapshot. Agent memory is disabled; tools use local IDs separately from
+GitHub issue numbers. Providers are replaceable and optional. Restricted-demo
+mode gates access with a shared password and disables paid agents.
+
+See [evaluation](evaluation.md), [browser checks](browser-smoke.md),
+[acceptance coverage](acceptance-workflow-tests.md), [memory evidence](memory-results.md)
+and [deployment preparation](deployment.md). Human-independent quality validation
+and cloud deployment remain pending.

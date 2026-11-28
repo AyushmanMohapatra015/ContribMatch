@@ -36,3 +36,10 @@ Cold start may be slow, and ordinary search/profile inference still serializes
 behind the model lock. Mobile and enabled-agent UI walkthroughs are still pending.
 No authentication or multi-user spending controls exist; do not expose this
 development server publicly. Nebius budget enforcement must be checked in-account.
+
+## Release-readiness update
+
+Administrative roadmap titles are now filtered from personalized results.
+Optional RESTRICTED_DEMO gates UI/API access with a shared password and disables
+paid agents. Individual-user ownership/quotas remain absent. See deployment.md
+before hosting. Browser verification status is tracked in final-acceptance-checklist.md.

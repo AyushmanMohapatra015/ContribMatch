@@ -1,6 +1,9 @@
 """FastAPI entry point: uvicorn contribmatch.main:app."""
 import sqlite3
 import asyncio
+import base64
+import binascii
+import secrets
 from contextlib import asynccontextmanager
 from threading import Lock
 from importlib.resources import files
@@ -37,6 +40,29 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
 
     app = FastAPI(title='ContribMatch', version='0.1.0', lifespan=lifespan,
                   description='Open-source issue search. RRF scores are not match probabilities.')
+
+    @app.middleware('http')
+    async def demo_access(request: Request, call_next):
+        config = request.app.state.settings
+        health_probe = request.method in ('GET', 'HEAD') and request.url.path == '/api/v1/health'
+        if config.restricted_demo and not health_probe:
+            valid = False
+            scheme, _, value = request.headers.get('authorization', '').partition(' ')
+            if scheme.lower() == 'basic':
+                try:
+                    username, _, password = base64.b64decode(value, validate=True).decode('utf-8').partition(':')
+                    valid = secrets.compare_digest(username.encode(), b'demo') and secrets.compare_digest(
+                        password.encode(), config.demo_access_password.get_secret_value().encode())
+                except (ValueError, UnicodeError, binascii.Error):
+                    pass
+            if not valid:
+                return JSONResponse(status_code=401, content={'detail': 'Demo authentication required'},
+                                    headers={'WWW-Authenticate': 'Basic realm="ContribMatch", charset="UTF-8"',
+                                             'Cache-Control': 'no-store'})
+        response = await call_next(request)
+        if config.restricted_demo:
+            response.headers['Cache-Control'] = 'no-store'
+        return response
     app.include_router(admin.router, prefix='/api/v1', tags=['health'])
     app.include_router(search.router, prefix='/api/v1', tags=['search'])
     app.include_router(profiles.router, prefix='/api/v1', tags=['profiles'])

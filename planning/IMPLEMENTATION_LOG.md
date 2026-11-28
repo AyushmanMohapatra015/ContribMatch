@@ -248,3 +248,19 @@ See docs/acceptance-workflow-tests.md. No production code or paid calls changed.
 T15 now also has 150 local AI-assisted diagnostic judgments and reports in
 data/evaluation-v1; these are not independent human validation. Remaining MVP
 work: review Agent 2 audit, remaining browser checks, deployment and final docs.
+
+## MVP readiness update — 2026-11-28
+
+PR #14 merged. Reviewed Agent 2 audit and discarded superseded/incorrect findings.
+Finished Agent 1's browser harness, corrected page-error capture and shutdown,
+and added opt-in Edge/Chrome channels. Server-only and all four Edge scenarios
+passed locally with synthetic data and zero provider calls. Chromium binary
+was missing; Edge was used successfully without another download.
+Added optional RESTRICTED_DEMO shared Basic-auth gate, >=32-character secret,
+paid-agent prohibition and aggregate-only unauthenticated health probe. Tests
+verify protected routes and rejection paths. All 77 tests and SQLite gate pass.
+Added architecture, corrected audit/checklist and deployment preparation docs.
+Deployment explicitly deferred by user until the end. Remaining: actual cloud
+setup, persistence verification, Docker rebuild after production changes, and
+real GitHub/enabled-agent browser paths if claiming those verified. AI-assisted
+quality reports remain local diagnostics, not independent human validation.
