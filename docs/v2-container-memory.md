@@ -1,7 +1,8 @@
 # V2-11 isolated container memory gate
 
-The V2 image must be measured again. Historical v1 results do not establish V2
-capacity, and no hosting tier is selected here. Deployment remains deferred.
+The V2 2 GiB offline gate passed on 2026-11-28 (904.63 MiB peak). The 512 MiB
+measurement remains pending. Historical v1 results do not establish V2 capacity,
+and no hosting tier is selected here. Deployment remains deferred.
 
 `compose.memory.yaml` uses a separate Compose project, no published ports,
 `network_mode: none`, one CPU/worker, and equal memory/swap limits (zero extra

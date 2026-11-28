@@ -1,0 +1,63 @@
+name: Browser integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Browser (${{ matrix.os }}, ${{ matrix.browser }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            browser: chromium
+            channel_args: ''
+          - os: windows-latest
+            browser: edge
+            channel_args: '--channel msedge'
+    runs-on: ${{ matrix.os }}
+    env:
+      LANGSMITH_TRACING: 'false'
+      LANGCHAIN_TRACING_V2: 'false'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            scripts/browser_smoke/requirements.txt
+      - name: Install application and browser test dependencies
+        run: python -m pip install ".[agent,nebius]" -r scripts/browser_smoke/requirements.txt
+      - name: Install Chromium and Linux system dependencies
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Desktop and mobile discovery
+        run: python scripts/browser_smoke/test_browser_smoke.py ${{ matrix.channel_args }}
+      - name: Consent and real API fallback with fake provider
+        run: python scripts/browser_smoke/test_browser_smoke.py --check-enabled-agent ${{ matrix.channel_args }}
+      - name: V2 filters and browser conversation lifecycle
+        run: python scripts/browser_smoke/test_browser_smoke.py --check-v2-ui ${{ matrix.channel_args }}
+      - name: Save synthetic UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-${{ matrix.os }}-${{ matrix.browser }}
+          path: data/browser-v2/*.png
+          if-no-files-found: ignore
+          retention-days: 7

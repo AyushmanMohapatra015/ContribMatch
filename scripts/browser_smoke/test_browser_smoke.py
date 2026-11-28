@@ -456,12 +456,12 @@ def run_browser_smoke(channel=None) -> None:
     print('PASS: all 4 Playwright browser smoke scenarios passed (offline, zero provider calls)')
 
 
-def run_enabled_agent_smoke():
+def run_enabled_agent_smoke(channel=None):
     """Exercise consent and real API fallback with a deliberately failing provider factory."""
     from playwright.sync_api import sync_playwright, expect
     with start_smoke_server(agent_enabled=True) as (base_url, attempts, fixtures):
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, channel='msedge')
+            browser = p.chromium.launch(headless=True, channel=channel)
             try:
                 context = browser.new_context()
                 blocked, errors = [], []
@@ -490,7 +490,7 @@ def run_enabled_agent_smoke():
     print('PASS: enabled-agent consent, issue prompt and partial/fallback UI; fake provider only, zero paid calls')
 
 
-def run_v2_ui_smoke(channel='msedge'):
+def run_v2_ui_smoke(channel=None):
     """Real discovery API; controlled chat HTTP responses verify browser continuity."""
     import json
     from uuid import uuid4
@@ -623,15 +623,15 @@ def main() -> int:
     parser.add_argument('--channel', choices=('chrome', 'msedge'),
                         help='Use an already installed browser instead of downloaded Chromium')
     parser.add_argument('--check-enabled-agent', action='store_true',
-                        help='Test consent/fallback using installed Edge and a failing fake provider')
+                        help='Test consent/fallback using a failing fake provider')
     parser.add_argument('--check-v2-ui', action='store_true',
                         help='Test v2 discovery UI and browser chat continuity using stubbed chat HTTP')
     args = parser.parse_args()
     try:
         if args.check_v2_ui:
-            run_v2_ui_smoke(args.channel or 'msedge')
+            run_v2_ui_smoke(args.channel)
         elif args.check_enabled_agent:
-            run_enabled_agent_smoke()
+            run_enabled_agent_smoke(args.channel)
         elif args.check_server_only:
             run_server_self_check()
         else:

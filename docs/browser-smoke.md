@@ -40,10 +40,10 @@ a paid LLM call. Run without Python optimization flags (assertions are used).
 ## Enabled-agent consent and fallback (zero paid calls)
 
 ```powershell
-.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --check-enabled-agent
+.\.venv-browser\Scripts\python.exe scripts/browser_smoke/test_browser_smoke.py --check-enabled-agent --channel msedge
 ```
 
-This Edge-only scenario starts a separate synthetic app with agent_enabled=true
+This scenario starts a separate synthetic app with agent_enabled=true
 and a deliberately failing provider factory. It checks issue-button prompt IDs,
 required consent (no provider attempt before consent), real HTTP 503 partial
 response rendering, local fallback cards and consent reset. Passed locally.
@@ -71,3 +71,21 @@ The server provider factory is never invoked in this scenario. Existing
 Both passed locally alongside the four baseline desktop/mobile scenarios.
 Ignored screenshots are written to `data/browser-v2/`; they contain synthetic
 data and are local verification artifacts. No live-provider success is claimed.
+
+
+## V2-12 browser integration CI
+
+`.github/workflows/browser.yml` runs on pull requests, main pushes and manual
+requests. Python 3.12 runs Chromium on Linux and installed Edge on Windows.
+All three executable modes run in each job: baseline desktop/mobile discovery,
+real API consent/fallback with a failing fake provider, and V2 controls/chat
+lifecycle with stubbed chat responses. `--channel` applies to all modes;
+omitting it selects Playwright Chromium.
+
+Each runner uses temporary synthetic SQLite data and fake embeddings. Provider
+keys and production data are not passed to jobs. External browser requests are
+blocked, tracing is off, and no real-model download or paid inference is needed.
+Only synthetic desktop/mobile PNGs are uploaded, retained for seven days.
+The existing four-job API/unit-test matrix remains separate. This CI does not
+verify live-provider UI success, real-model quality or hosted HTTPS behavior;
+those remain pending with deferred evaluation/deployment work.

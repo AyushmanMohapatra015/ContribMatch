@@ -471,3 +471,28 @@ logs/diagnostics on failures; never overwrite report files or prune the caches.
 Historical memory results are marked v1 only; V2 verdict pending. Live-provider
 transport/tracing and hosted hardware are outside this offline gate. Human
 labels/quality decisions and deployment remain deferred.
+
+
+## V2-11 measurement and V2-12 integration update - 2026-11-28
+
+PR #28: all four CI checks passed. Reviewed the user-run 2 GiB report at
+`data/v2-memory/2g-01/report.json`: full offline workload PASS, 3007 open/indexed
+issues, peak 948572160 bytes (904.63 MiB), 1143.37 MiB headroom, healthy, no OOM
+and no extra swap. Image/source identity and timings: docs/memory-results.md.
+This is fake-agent/real-embedding local evidence only. 512 MiB remains pending;
+run the existing 512m-01 commands without rebuilding or overwriting reports.
+Deployment remains deferred; no hosting tier chosen.
+
+V2-12 adds Linux Chromium / Windows Edge browser CI on Python 3.12, alongside
+the existing four-job unit/API matrix. The three browser modes consistently
+accept --channel; default is bundled Chromium. All baseline desktop/mobile,
+real API fake-provider fallback, and V2 controls/chat lifecycle checks passed
+locally in Edge. CI uploads synthetic screenshots for seven days. No production
+data, real model download or provider credentials are used in these jobs.
+Human labels/ablations/final quality, live-provider UI success, hosted HTTPS,
+512 MiB capacity and final release reconciliation remain open. No quality gain
+or complete V2-11/V2-12 claim. no-mistakes executable unavailable; regular
+checks and PR CI provide validation.
+
+Validation: 141 offline tests passed; SQLite gate, pip check and git diff check
+passed. Local Edge passed all three browser modes. Remote CI follows in PR.

@@ -1,18 +1,35 @@
 # Container memory evidence
 
-## V2-11 status � measurements pending
+## V2-11: 2 GiB offline gate PASS; 512 MiB pending
 
-The V2 offline benchmark harness is prepared and tested; the final image build
-and 2 GiB / 512 MiB workload runs are assigned to the user as long commands.
-Two fresh expanded-corpus snapshots (3,685 stored issues each) are prepared.
-No V2 capacity verdict or Render tier is claimed. See
-[v2 container runbook](v2-container-memory.md) for exact commands and scope.
-The benchmark imports real provider integrations and exercises a fake local
-agent; live-provider transport and hosted behavior remain unverified.
+Reviewed user report `data/v2-memory/2g-01/report.json` on 2026-11-28.
+Source: `e4f92664d928b4ac12d0fb399b475051fcf3ce87`.
+Image: `sha256:1e0eb30ef1e056af2771ee40f69265d41dacbbdc23b32154cb617a58b8675933`.
+
+| Measurement | 2 GiB cap | 512 MiB cap |
+|---|---:|---:|
+| Offline full-app gate | PASS | PENDING |
+| Open / indexed issues | 3,007 / 3,007 | PENDING |
+| Peak cgroup bytes | 948,572,160 | PENDING |
+| Peak / headroom MiB | 904.63 / 1,143.37 | PENDING |
+| Extra swap / OOM events | 0 / 0 | PENDING |
+| Final health | healthy | PENDING |
+| Cold search seconds | 5.88 | PENDING |
+| Warm p50 / p95 seconds | 0.588 / 2.994 | PENDING |
+
+The workload covered 25 warm searches, three filtered searches, five profiles,
+two recommendation requests and two fake-agent turns with tool use and memory.
+Real cached embeddings and provider SDK imports were exercised without network.
+Timings are small-workload diagnostics, not production latency promises.
+
+Measure 512 MiB independently: cache reclaim differs under tighter limits,
+so the 2 GiB peak does not prove 512 MiB failure. No hosting tier is selected.
+Live-provider transport and hosted behavior remain unverified. See the
+[v2 container runbook](v2-container-memory.md) for remaining commands.
 
 The measurements below are historical v1 evidence only.
 
-# Local Docker memory gate — 2026-11-28
+# Local Docker memory gate â€” 2026-11-28
 
 Image: `sha256:84e328a431b5ed821ad4e3caba255ff7e5625e96c7b4927b239b62b5da3ae34a`.
 Base: Python 3.11 slim Bookworm, CPU Torch, non-root user, one worker and one
@@ -60,7 +77,7 @@ persistent TLS overrides were changed. The exact network intermediary causing
 the compatibility issue is unknown. Temporary diagnostic network and workload
 containers were removed; image and database copy were retained.
 
-## Rebuilt v1 image verification — 2026-11-28
+## Rebuilt v1 image verification â€” 2026-11-28
 
 Image: sha256:bccb7b9b95c335091d04ec23cafb8fdbf23b0c055e98ddf67061c1846f8468a6
 (real image contains restricted-demo settings).
