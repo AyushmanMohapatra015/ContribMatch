@@ -120,11 +120,15 @@ Human labeling and quality measurements are PENDING. No nDCG improvement is clai
 
 The optional batch mode prints every currently unrated question in the selected
 split, with its full frozen body, profile, title and URL. Methods, ranks and
-scores stay hidden. It prompts once for a space- or comma-separated list in the
-same numbered order, then prints a question-to-rating mapping for confirmation.
-Only `yes` saves; `edit` re-enters the list, and other confirmation input cancels.
+scores stay hidden. It accepts space- or comma-separated ratings across one or more input lines,
+including one rating per line. It shows collected/total progress after each
+accepted line, then prints a question-to-rating mapping for confirmation once
+the required total is reached.
+Only `yes` saves; `edit` starts a fresh draft list, and other confirmation input cancels.
 Use 0-3 for a rating or `s` for an uncertain question to revisit later. The exact
-number of entries is required; invalid input changes nothing. `q`/Ctrl+C before
+number of entries is required across all accepted lines. Invalid or excessive
+lines are rejected without discarding entries already collected. No file is
+changed before confirmation. `q`/Ctrl+C before
 confirmation leaves the original ratings unchanged. A unique pre-batch JSON
 backup is written before the existing atomic save. Existing ratings and other
 splits remain untouched. Run only one labeler per bundle; an observed file change
@@ -151,3 +155,10 @@ and changes after saving/skipping. Do not apply an old full-batch answer list to
 a shortened resumed batch. Keep the human rubric and original issue evidence as
 the basis for each final decision. After all labels, use the existing report
 command; missing/skipped labels still block metric generation.
+
+
+The current compact dev bundle contains **36**, not 26, questions. If entering
+one rating per line, reaching 26 leaves ten remaining; reaching 36 moves to
+confirmation, and `yes` saves and exits. `q` cancels the entire unsaved draft.
+After a code update, press Ctrl+C in any old labeler process and restart using
+the same command so the new input behavior takes effect. Do not run two labelers.

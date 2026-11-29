@@ -50,14 +50,24 @@ def label_batch(path, split, *, rater_id='local-human', assisted=False):
     print(f'Judgment source: {source}. No ratings are saved until you confirm yes.')
     try:
         while True:
-            answer = input(f'Enter {len(pairs)} ratings (0-3 or s), separated by spaces/commas; q exits: ').strip().lower()
-            if answer == 'q':
-                print('No ratings changed.')
-                return
-            values = re.split(r'[\s,]+', answer) if answer else []
-            if len(values) != len(pairs) or any(value not in ('0','1','2','3','s') for value in values):
-                print(f'Expected exactly {len(pairs)} values from 0, 1, 2, 3, s. No ratings changed.')
-                continue
+            values = []
+            while len(values) < len(pairs):
+                remaining = len(pairs) - len(values)
+                answer = input(f'Enter {remaining} remaining ratings ({len(values)}/{len(pairs)} collected; '
+                               '0-3 or s; spaces/commas or one per line; q cancels): ').strip().lower()
+                if answer == 'q':
+                    print('No ratings changed.')
+                    return
+                incoming = re.split(r'[\s,]+', answer) if answer else []
+                if not incoming or any(value not in ('0','1','2','3','s') for value in incoming):
+                    print('Invalid line: use only 0, 1, 2, 3 or s. This line was not added; no ratings saved.')
+                    continue
+                if len(incoming) > remaining:
+                    print(f'Too many values: received {len(incoming)}, need {remaining}. '
+                          'This line was not added; no ratings saved.')
+                    continue
+                values.extend(incoming)
+                print(f'Collected {len(values)}/{len(pairs)} ratings; not saved yet.')
             print('\nReview question-to-rating mapping:')
             for number, ((profile, item), value) in enumerate(zip(pairs, values), 1):
                 print(f"{number}: {value} | {_safe(profile['skills'])} | {_safe(item['title'])}")

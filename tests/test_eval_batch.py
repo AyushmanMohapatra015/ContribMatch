@@ -11,6 +11,36 @@ from contribmatch.eval.label import batch_questions, label_batch
 
 
 class BatchLabelTests(unittest.TestCase):
+    def test_36_ratings_accumulate_across_lines_then_finish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=self.fixture(Path(directory)); data=json.loads(path.read_text(encoding='utf-8'))
+            template=data['profiles'][0]['candidates'][1]
+            data['profiles'][0]['candidates']=[dict(template,id=n,title=f'Task {n}') for n in range(36)]
+            path.write_text(json.dumps(data),encoding='utf-8'); original=path.read_bytes()
+            answers=iter(['1']*26+['0 0 0 0 0 0 0 0 0 0','yes'])
+            prompts=[]
+            def answer(prompt):
+                prompts.append(prompt)
+                self.assertEqual(path.read_bytes(),original)
+                return next(answers)
+            with patch('builtins.input',side_effect=answer),contextlib.redirect_stdout(io.StringIO()):
+                label_batch(path,'dev')
+            self.assertIn('10 remaining ratings (26/36 collected',prompts[26])
+            self.assertTrue(prompts[27].startswith('Save these ratings?'))
+            self.assertEqual(len(prompts),28)
+            saved=json.loads(path.read_text(encoding='utf-8'))['profiles'][0]['candidates']
+            self.assertEqual([item['label'] for item in saved],[1]*26+[0]*10)
+
+    def test_excess_or_invalid_lines_preserve_already_collected_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=self.fixture(Path(directory))
+            with patch('builtins.input',side_effect=['0','1 2','bad','2','yes']),contextlib.redirect_stdout(io.StringIO()) as output:
+                label_batch(path,'dev')
+            saved=json.loads(path.read_text(encoding='utf-8'))['profiles'][0]['candidates']
+            self.assertEqual([item['label'] for item in saved],[3,0,2])
+            self.assertIn('Too many values',output.getvalue())
+            self.assertIn('Collected 2/2',output.getvalue())
+
     def fixture(self, root):
         path = root/'judgments.json'
         data = {'profiles':[{'split':'dev','skills':'Python testing','candidates':[

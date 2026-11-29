@@ -541,3 +541,20 @@ pending; earlier submitted JSON was search and ledger had zero requests.
 Validation: 146 offline tests passed, including batch confirmation/cancel/invalid
 input/skip/resume/backup/provenance/concurrent-change checks. CLI help, pip check
 and diff checks passed. no-mistakes executable unavailable; standard PR CI used.
+
+
+## Batch input correction and requested rating reset - 2026-11-29
+
+User reported repeated prompting after 26 responses. Inspection found 36 dev
+pairs and zero saved ratings. Earlier batch mode rejected individual input lines
+because every line had to contain all ratings. Fixed collection across lines
+(one rating per line or pasted space/comma groups), collected/total progress,
+rejection of excessive/invalid lines without losing the draft, and automatic
+transition to mapping confirmation at the exact total. yes saves/exits; q
+cancels the unsaved draft. No arbitrary 26-question cutoff introduced.
+Preserved an ignored pre-reset backup in the dev bundle. No saved ratings needed
+clearing; all 36 remain unlabeled. Original corpus and historical v1 labels
+untouched. Old labeler processes must be interrupted/restarted by the user.
+
+Validation: 148 offline tests passed, including 36-entry multiline completion
+and invalid/excess-line recovery regressions. No actual evaluation labels saved.
