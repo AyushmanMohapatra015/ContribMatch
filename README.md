@@ -399,8 +399,8 @@ Browser CI uses synthetic vectors and controlled agent responses; real-model
 container checks are separate. No retrieval-quality gain is established by CI.
 
 - [Evaluation report and limitations](docs/evaluation-report.md): 36-pair
-  AI-assisted dev results and ablation diagnostics recorded; independent final
-  evaluation remains pending.
+  AI-assisted dev, ablation and 40-pair expanded final-pool results recorded;
+  independent qualified validation remains pending.
 - [Memory results](docs/memory-results.md): 2 GiB offline PASS; 512 MiB headroom FAIL.
 - [Release checklist](docs/final-acceptance-checklist.md): explicit open gates.
 - [Deployment preparation](docs/deployment.md): hosting deferred until the end.

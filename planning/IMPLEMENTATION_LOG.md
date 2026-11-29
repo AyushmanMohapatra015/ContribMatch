@@ -626,3 +626,30 @@ Validation: 158 offline tests passed, including >1000-vector handling, source
 preservation, exact pair exclusions, deterministic repeat sampling, failure
 checkpoints, incomplete-label rejection and unknown-original-precision reporting.
 CLI help, pip check and diff checks passed. No real final pool prepared yet.
+
+
+## Final assisted evaluation and controlled-test evidence reviewed - 2026-11-29
+
+All 40 final labels saved, each human_ai_assisted; saved final-report.json equals
+fresh calculation exactly. Prior exclusions/snapshot/ranking checks were verified
+and implementation hashes still match. Final macro fixed-pool nDCG: personalized
+.7197, hybrid .7046, semantic .6792, keyword .5938, label_only .5174, random .5292.
+Original top10 coverage .3-.7; all original P@10 null, unjudged not zero.
+Conditional unseen P@3 is reported separately. Dev and final scores are not a
+before/after gain (different profiles/corpus/pooling). No production tuning or
+independent expert-validation claim. docs/evaluation-report.md now includes both.
+
+Dedicated live test ledger has one reconciled Nebius request, UTC timestamp
+2026-11-28T16:25:55.859936+00:00; 1927 input/114 output tokens; app accounting
+$0.000227 vs $0.006029 reserved. Two successful history messages. Backend success
+verified, browser rendering/provider invoice not independently verified. No new
+paid call. Keep the consumed one-request quota; no ledger resets for retries.
+PR #34 all 6 checks verified; docs/checklist updated. No runtime/label changes.
+
+User policy: ask for explicit per-task approval before native Computer Use or
+local browser automation. User reports Computer Use disabled. Continue terminal,
+file and offline checks within authorized scope; do not invoke a local validation
+pipeline that could take over the desktop. GitHub CI browser jobs run on remote
+runners, not this PC. Remaining: direct live-browser response evidence (prefer
+existing response over another paid run), hosted billing/HTTPS/storage/restart
+verification at end, final demo/default-branch and optional publication review.

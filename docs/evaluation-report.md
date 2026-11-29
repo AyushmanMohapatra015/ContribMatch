@@ -1,4 +1,4 @@
-# V2 recommendation evaluation: AI-assisted development results
+# V2 recommendation evaluation: AI-assisted development and final-pool results
 
 Date: 2026-11-29. All **36/36 development pairs** are rated, with
 `human_ai_assisted` provenance (12 per profile). These are development
@@ -104,11 +104,72 @@ pool is not production candidate-retrieval evaluation, and it is not the expande
 corpus. Pool-coverage values refer to representation of retriever top results,
 not full-index recall; dev exclusions make overlap particularly low.
 
-Next: run the [expanded evaluation preparation](expanded-evaluation.md) on the
-3,007-vector corpus. The new protocol supports the full index, records a retained
-configuration freeze, and prepares 40-42 new pairs without truncating the corpus.
-The real preparation command and final labels/report remain pending. Keep final
-ratings separate from dev tuning and record any AI assistance. Independent
-judgment requires a separate unassisted protocol; dev labels cannot supply it.
+The expanded final-pool protocol was subsequently run and all 40 pairs were
+rated with AI assistance. The results below are frozen post-development checks,
+not independent expert validation. Production configuration remains unchanged.
 No full-index recall, statistical superiority, measured contributor success,
 independently validated quality gain or production-readiness claim is supported.
+
+## Expanded final-pool results - 2026-11-29
+
+Verified the saved final report by recalculating it from the current judgment
+file: exact match. All **40/40 labels** are `human_ai_assisted`, 20 for each of
+`full-stack` and `ml-data`. The assistant supplied suggested scores before the
+user's final decisions. The historical `held_out` name does not establish rater
+independence, and the developer/assistant involvement remains a source of bias.
+
+The snapshot contains 3,007 open indexed issues across 15 repositories. Prior
+bundle hashes match, no excluded skill/URL pair recurs, required unseen top-three
+candidates are in each pool, every ranking is a permutation of the same pool,
+and current implementation hashes match the recorded freeze. Model revision is
+still unpinned. No production tuning was performed using the final results.
+
+| Method | Macro fixed-pool nDCG@10 | Macro MRR@10 | Macro Hit@5 |
+|---|---:|---:|---:|
+| personalized | 0.7197 | 1.0000 | 1.0000 |
+| hybrid | 0.7046 | 1.0000 | 1.0000 |
+| semantic | 0.6792 | 0.5000 | 1.0000 |
+| keyword | 0.5938 | 0.7500 | 1.0000 |
+| label_only | 0.5174 | 1.0000 | 1.0000 |
+| random | 0.5292 | 0.7612 | 1.0000 |
+
+Personalized ranks best on this particular final pool, narrowly ahead of hybrid;
+this differs from the dev comparison where label/language and semantic won.
+Do not compare the absolute dev/final scores as a before/after improvement:
+profiles, corpus, candidate selection and labels differ. All final Hit@5 values
+saturate, so that metric adds little discrimination here. Two curated profiles
+and 40 assisted judgments cannot establish general superiority.
+
+### Candidate retrieval: conditional results, not full-index recall
+
+| Source | Full-stack unseen P@3 | ML/data unseen P@3 |
+|---|---:|---:|
+| keyword | 0.3333 | 0.3333 |
+| semantic | 0.6667 | 0.6667 |
+| hybrid | 0.3333 | 1.0000 |
+| personalized | 1.0000 | 0.6667 |
+| label_only | 0.3333 | 0.3333 |
+| profile_candidates | 0.3333 | 0.6667 |
+| h1_clean_candidates | 0.6667 | 0.6667 |
+
+These windows contain only the first three unseen results after prior-pair
+exclusions, and each conditional score has only three judgments. The original
+top-ten judgment coverage ranges from 0.3 to 0.7. Every original P@10 is null
+because no source/profile has all ten original results judged. Those unknowns
+were not counted as irrelevant. H1 query cleanup has a higher conditional score
+on one profile and a tie on the other; this tiny assisted comparison is not a
+basis for post-final tuning or promoting H1.
+
+The report also includes fixed-pool precision at five per method/profile, kept
+separate from candidate-retrieval precision. No full-index Recall@K is available.
+
+Local evidence: `data/evaluation-v2-final/judgments.json`, `final-report.json`,
+`preparation-status.json`, `snapshot.db` and `questions-held-out.txt`. The
+preparation-status judgment hash identifies the original unlabeled artifact;
+labeling naturally changes that file's hash. Current labeled judgments SHA256:
+`e21af01cc803abeef2a5244ebdf05483540e1a60971d51dcf2dbd0d6d9da9bba`.
+
+Independent qualified review remains optional follow-up evidence. Any external
+service review must disclose AI involvement, reviewer expertise and whether
+reviewers were blinded to prior suggested scores. Keep local raw snapshots out
+of public commits. Hosted validation and final release/demo work remain open.

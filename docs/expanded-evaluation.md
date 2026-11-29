@@ -1,8 +1,10 @@
 # V2-03 fresh expanded-corpus evaluation
 
-Status: protocol implemented and tested; real preparation is a user-run command.
-No final sample has been labeled or evaluated yet. The 36 completed dev ratings
-remain `human_ai_assisted`; they are not independent validation.
+Status: preparation completed; 40/40 pairs were labeled with AI assistance and
+the saved final report was recalculated and verified on 2026-11-29. The command
+blocks below are reproduction instructions; preserve the existing output folder.
+The 36 completed dev ratings remain `human_ai_assisted`; they are not independent
+validation.
 
 ## Frozen protocol
 
