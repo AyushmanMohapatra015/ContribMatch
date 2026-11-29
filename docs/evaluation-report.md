@@ -104,11 +104,11 @@ pool is not production candidate-retrieval evaluation, and it is not the expande
 corpus. Pool-coverage values refer to representation of retriever top results,
 not full-index recall; dev exclusions make overlap particularly low.
 
-Next: prepare a fresh expanded-corpus candidate pool with source/model/ranking
-provenance and post-freeze exclusions. The current prepare CLI is bounded to
-1,000 vectors and must be extended or replaced before using the 3,007-vector
-corpus; do not silently truncate it to fit. Judge the final sample without further
-configuration tuning and preserve assistance/independence limitations. Independent
-judgment requires a separate unassisted protocol; these dev labels cannot supply it.
+Next: run the [expanded evaluation preparation](expanded-evaluation.md) on the
+3,007-vector corpus. The new protocol supports the full index, records a retained
+configuration freeze, and prepares 40-42 new pairs without truncating the corpus.
+The real preparation command and final labels/report remain pending. Keep final
+ratings separate from dev tuning and record any AI assistance. Independent
+judgment requires a separate unassisted protocol; dev labels cannot supply it.
 No full-index recall, statistical superiority, measured contributor success,
 independently validated quality gain or production-readiness claim is supported.

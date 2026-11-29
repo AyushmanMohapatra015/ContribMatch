@@ -162,3 +162,14 @@ one rating per line, reaching 26 leaves ten remaining; reaching 36 moves to
 confirmation, and `yes` saves and exits. `q` cancels the entire unsaved draft.
 After a code update, press Ctrl+C in any old labeler process and restart using
 the same command so the new input behavior takes effect. Do not run two labelers.
+
+
+## Fresh expanded-corpus final pool (protocol v3)
+
+Use [expanded evaluation preparation](expanded-evaluation.md) for the separate
+40-42 pair final pool. The old prepare command retains its <=1000-vector guard;
+the new command copies and uses the full 3007-vector source, recording bounded
+production retrieval windows rather than silently truncating the corpus.
+Protocol v3 reporting preserves the ranking freeze, corpus/exclusion provenance,
+fixed-pool precision and separate original/conditional retrieval diagnostics.
+The real pool-generation command remains user-run until its status is reviewed.

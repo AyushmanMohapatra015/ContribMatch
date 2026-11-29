@@ -7,6 +7,25 @@ from pathlib import Path
 from contribmatch.eval.metrics import metrics
 
 
+def retrieval_diagnostics(profile, labels):
+    results = {}
+    for name, source in profile['retrieval_sources'].items():
+        original = source['original_top10']
+        unseen = source['unseen_top3']
+        judged = sum(key in labels for key in original)
+        results[name] = {
+            'original_top10_count':len(original), 'judged_original_top10':judged,
+            'top10_pool_coverage':judged/len(original) if original else None,
+            'original_precision_at_10':sum(labels[key]>=2 for key in original)/10
+                if len(original)==10 and judged==10 else None,
+            'unseen_top3_count':len(unseen),
+            'conditional_unseen_precision_at_3':sum(labels[key]>=2 for key in unseen)/3
+                if len(unseen)==3 and all(key in labels for key in unseen) else None,
+            'candidate_count':source['candidate_count'],
+            'excluded_candidates':source['excluded_candidates']}
+    return results
+
+
 def evaluate(data,split):
     reports=[]
     for profile in data['profiles']:
@@ -18,24 +37,35 @@ def evaluate(data,split):
         scores={name:metrics(order,labels) for name,order in profile['rankings'].items()}
         random_scores=[metrics(order,labels) for order in profile['random_orders']]
         scores['random']={key:statistics.mean(result[key] for result in random_scores) for key in random_scores[0]}
-        reports.append({'profile':profile['name'],'scores':scores,
+        row = {'profile':profile['name'],'scores':scores,
                         'judgment_sources':{source:sum(
                             item.get('judgment',{}).get('source','unattributed')==source
                             for item in profile['candidates']) for source in sorted({
                                 item.get('judgment',{}).get('source','unattributed')
                                 for item in profile['candidates']})},
-                        'pool_coverage':profile['full_index_top10_pool_coverage']})
+            'pool_coverage':profile['full_index_top10_pool_coverage']}
+        if data.get('protocol_version',1) >= 3:
+            row['fixed_pool_precision_at_5'] = {name:sum(labels[key]>=2 for key in order[:5])/5
+                                               for name,order in profile['rankings'].items()}
+            row['retrieval_evaluation'] = retrieval_diagnostics(profile,labels)
+        reports.append(row)
     if not reports:
         raise ValueError('No profiles in requested split')
     mean={method:{key:statistics.mean(row['scores'][method][key] for row in reports)
                   for key in next(iter(reports[0]['scores'].values()))}
           for method in reports[0]['scores']}
-    return {'split':split,'profiles':reports,'mean':mean,
+    report = {'split':split,'profiles':reports,'mean':mean,
             'protocol_version':data.get('protocol_version',1),
             'scope':data.get('scope'), 'seed':data.get('seed'),
             'source_snapshot_sha256':data.get('source_snapshot_sha256'),
             'provenance_note':'Rater provenance is self-reported, not independently authenticated.',
             'limitation':'Small curated candidate pools; not full-index recall or statistical proof.'}
+    if data.get('protocol_version',1) >= 3:
+        report.update({'corpus':data['corpus'],'ranking_freeze':data['ranking_freeze'],
+                       'sampling':data['sampling'],'excluded_bundles':data['excluded_bundles'],
+                       'retrieval_limitation':'Conditional unseen precision excludes previously sampled pairs; '
+                       'not full-corpus precision or recall. Unjudged original top-ten items leave precision null.'})
+    return report
 
 
 if __name__ == '__main__':
