@@ -558,3 +558,36 @@ untouched. Old labeler processes must be interrupted/restarted by the user.
 
 Validation: 148 offline tests passed, including 36-entry multiline completion
 and invalid/excess-line recovery regressions. No actual evaluation labels saved.
+
+
+## V2-01 labels verified and V2-02 diagnostic comparison - 2026-11-29
+
+Verified 36/36 dev labels saved (12 per profile), all human_ai_assisted. Generated
+ignored data/evaluation-v2-dev/dev-report.json with the existing reporter. No
+label/provenance edits. Macro nDCG@10: label_only .8255, semantic .7883,
+personalized .7276, hybrid .7098, keyword .7251, random .5600. Personalized does
+not win; these assistant-guided developer judgments are not independent human
+validation. Original frozen corpus has 752 vectors, not the expanded 3007.
+
+Added eval.ablate for read-only frozen-snapshot/in-memory diagnostics using
+stored vectors and frozen timestamps, no downloads/providers/production changes.
+Baseline replay must match the stored ranking. H2 skill coverage, H3 diversity
+(.05 per prior same-repo selection), and H2+H3 produce .6929/.5791/.5617 nDCG;
+do not adopt those tested variants. Current production ranking retained. H1
+clean query changes candidate selection but both old/new top tens have zero
+judged items for every profile; top-50 judgment overlap 1 -> 2 is not a quality
+metric. H1 relevance/cumulative +H1 comparison remains unresolved. No automatic
+promotion to label-only or statistical gain claim from this small assisted set.
+
+Reviewed report: data/evaluation-v2-dev/ablation-report-reviewed.json (aggregate
+provenance, configuration and source hashes). Intermediate ablation-report.json
+preserved. docs/evaluation-report.md contains actual baseline/ablation values and
+limitations; README/checklist reconciled. Next: fresh expanded-corpus pooled
+candidate evaluation preparation. Current eval.prepare rejects >1000 vectors;
+extend the protocol explicitly rather than silently truncating 3007 to fit.
+Final unassisted/independent validation, live-provider browser success and hosted
+deployment remain open. Human dev labeling is now complete with AI assistance.
+
+Validation: full offline suite and five targeted ablation tests passed (153
+current tests, including final report-overwrite regression); pip/diff checks
+passed. Original judgments hash matches the reviewed ablation report.

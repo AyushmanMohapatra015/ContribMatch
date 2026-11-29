@@ -15,8 +15,8 @@ have separate gates. Open PRs are not assumed merged.
 | Session/profile ownership | API/tools/reset/expiry and cookie boundaries tested | Verify persistent secret, secure cookies and proxy behavior when hosted |
 | Agent memory/context/spending | Real graph with scripted model, owned history, bounded public context and persistent HTTP spend ledger tested | Provider hard-stop behavior is a separate account control |
 | Live agent backend | Earlier Nebius CLI and HTTP succeeded | Current V2 live-provider success through browser remains pending |
-| Human dev evaluation | Fresh 36 pairs frozen, 0 rated | User-deferred; resume only when requested |
-| Ranking ablations / final sample | Pending | Judge dev, compare changes, freeze configuration, then fresh final sample |
+| Human dev evaluation | 36/36 dev pairs rated, all human_ai_assisted | Independent human validation still pending |
+| Ranking ablations / final sample | H2/H3 variants tested and rejected; H1 candidate quality unresolved | Fresh expanded retrieval pool and final evaluation pending |
 | Evaluation reporting | Evidence/limitations documented in evaluation-report.md | Add actual human results later; do not manufacture gains |
 | Deployment / HTTPS / disk / restart | User-deferred until the end | Review billing and credits, configure hosted settings, verify persistence |
 | Final demo / release | Pending | Capture completed flows with truthful limitations after final gates |

@@ -398,8 +398,9 @@ Chromium and Windows Edge browser integration jobs (141 offline unit tests).
 Browser CI uses synthetic vectors and controlled agent responses; real-model
 container checks are separate. No retrieval-quality gain is established by CI.
 
-- [Evaluation report and limitations](docs/evaluation-report.md): fresh 36-pair
-  dev batch remains unjudged; ablations and final independent sampling deferred.
+- [Evaluation report and limitations](docs/evaluation-report.md): 36-pair
+  AI-assisted dev results and ablation diagnostics recorded; independent final
+  evaluation remains pending.
 - [Memory results](docs/memory-results.md): 2 GiB offline PASS; 512 MiB headroom FAIL.
 - [Release checklist](docs/final-acceptance-checklist.md): explicit open gates.
 - [Deployment preparation](docs/deployment.md): hosting deferred until the end.
