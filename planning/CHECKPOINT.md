@@ -553,3 +553,24 @@ msedge. Cleanup command documented, not run automatically: playwright uninstall
 for .venv-browser (no --all); Edge and CI browsers are unaffected. This may remove
 other downloaded Playwright browser assets used by that installation too.
 No runtime change, LLM request, deployment, model download or DB/label edits.
+
+
+## V2-01 human evaluation resumed with batch labeling - 2026-11-29
+
+User requested all questions first and all ratings entered at the end, with
+optional AI assistance and their own final decisions. Added opt-in eval.label
+--batch: full frozen unrated questions, exact-length 0-3/s list, review mapping,
+yes confirmation, edit/cancel, preservation of prior ratings/other splits,
+pre-save unique backup and changed-file detection. Existing sequential mode
+remains. --assisted records human_ai_assisted provenance in either mode;
+AI-assisted decisions are not independent human validation. No paid API needed.
+Generated ignored data/evaluation-v2-dev/questions-dev.txt with all 36 currently
+unrated questions; actual judgments file byte-for-byte unchanged. Numbering on
+resume covers only remaining unlabeled questions; do not reuse stale numbering.
+Human labeling is now resumed at user request, not completed. Quality ablations,
+final sample and deployment still open. Nebius live-browser success remains
+pending; earlier submitted JSON was search and ledger had zero requests.
+
+Validation: 146 offline tests passed, including batch confirmation/cancel/invalid
+input/skip/resume/backup/provenance/concurrent-change checks. CLI help, pip check
+and diff checks passed. no-mistakes executable unavailable; standard PR CI used.

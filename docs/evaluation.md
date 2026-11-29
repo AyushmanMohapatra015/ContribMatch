@@ -114,3 +114,40 @@ titles or exclude an unusually actionable checklist; review human labels before
 expanding it. It is an explicit product rule, not a demonstrated quality gain.
 
 Human labeling and quality measurements are PENDING. No nDCG improvement is claimed.
+
+
+## Review all questions, then enter ratings together
+
+The optional batch mode prints every currently unrated question in the selected
+split, with its full frozen body, profile, title and URL. Methods, ranks and
+scores stay hidden. It prompts once for a space- or comma-separated list in the
+same numbered order, then prints a question-to-rating mapping for confirmation.
+Only `yes` saves; `edit` re-enters the list, and other confirmation input cancels.
+Use 0-3 for a rating or `s` for an uncertain question to revisit later. The exact
+number of entries is required; invalid input changes nothing. `q`/Ctrl+C before
+confirmation leaves the original ratings unchanged. A unique pre-batch JSON
+backup is written before the existing atomic save. Existing ratings and other
+splits remain untouched. Run only one labeler per bundle; an observed file change
+while reviewing aborts saving rather than overwriting it.
+
+For AI-assisted relevance interpretation or suggested ratings:
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.label --data data/evaluation-v2-dev/judgments.json --split dev --rater-id author --batch --assisted
+```
+
+If judgments are made without AI assistance, omit `--assisted`. This flag is also
+available in the original one-at-a-time mode. Assistance records
+`judgment.source=human_ai_assisted`; the report includes this source count rather
+than conflating it with human-only ratings. Human confirmation does not make an
+AI-assisted label independent. Neither mode authenticates rater identity.
+
+The current untouched 36-pair dev batch also has a local handout at
+`data/evaluation-v2-dev/questions-dev.txt`. It contains the same initial numbered
+unrated questions and full bodies, with no retrieval scores. Read it in an editor
+and draft ratings before running batch mode. On every resumed run, compare your
+draft with the printed order: numbering covers only currently unrated questions
+and changes after saving/skipping. Do not apply an old full-batch answer list to
+a shortened resumed batch. Keep the human rubric and original issue evidence as
+the basis for each final decision. After all labels, use the existing report
+command; missing/skipped labels still block metric generation.

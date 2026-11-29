@@ -5,6 +5,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 RUBRIC = ('0 irrelevant; 1 tangential/unclear; 2 relevant and plausibly achievable; '
           '3 strong fit with a clear starting point. Language alone is not qualification.')
@@ -20,7 +21,75 @@ def _save(path, data):
     os.replace(temporary, path)
 
 
-def label(path, split, *, preview_chars=900, rater_id='local-human'):
+def batch_questions(data, split):
+    """Render the numbered unrated pairs, omitting retrieval scores and methods."""
+    pairs = [(profile, item) for profile in data['profiles'] if profile['split'] == split
+             for item in profile['candidates'] if item['label'] is None]
+    sections = [RUBRIC, f'{len(pairs)} unrated questions. Answer in this exact order; s skips.']
+    for number, (profile, item) in enumerate(pairs, 1):
+        sections.append(f"\nQUESTION {number}\nProfile: {_safe(profile['skills'])}\n"
+                        f"{_safe(item['title'])}\n{_safe(item['url'])}\n"
+                        f"{_safe(item.get('body')) or '[No issue body supplied]'}")
+    return '\n'.join(sections), pairs
+
+
+def label_batch(path, split, *, rater_id='local-human', assisted=False):
+    if not rater_id.strip():
+        raise ValueError('Rater ID must be nonempty')
+    path = Path(path)
+    original = path.read_bytes()
+    data = json.loads(original.decode('utf-8'))
+    if not any(profile['split'] == split for profile in data['profiles']):
+        raise ValueError('No profiles in requested split')
+    questions, pairs = batch_questions(data, split)
+    print(questions)
+    if not pairs:
+        print('All questions in this split are already rated; nothing changed.')
+        return
+    source = 'human_ai_assisted' if assisted else 'human'
+    print(f'Judgment source: {source}. No ratings are saved until you confirm yes.')
+    try:
+        while True:
+            answer = input(f'Enter {len(pairs)} ratings (0-3 or s), separated by spaces/commas; q exits: ').strip().lower()
+            if answer == 'q':
+                print('No ratings changed.')
+                return
+            values = re.split(r'[\s,]+', answer) if answer else []
+            if len(values) != len(pairs) or any(value not in ('0','1','2','3','s') for value in values):
+                print(f'Expected exactly {len(pairs)} values from 0, 1, 2, 3, s. No ratings changed.')
+                continue
+            print('\nReview question-to-rating mapping:')
+            for number, ((profile, item), value) in enumerate(zip(pairs, values), 1):
+                print(f"{number}: {value} | {_safe(profile['skills'])} | {_safe(item['title'])}")
+            confirmation = input('Save these ratings? Type yes; edit re-enters ratings; anything else cancels: ').strip().lower()
+            if confirmation == 'edit':
+                continue
+            if confirmation != 'yes':
+                print('No ratings changed.')
+                return
+            if all(value == 's' for value in values):
+                print('All questions skipped; no ratings changed.')
+                return
+            if path.read_bytes() != original:
+                raise RuntimeError('Judgments changed while reviewing. Nothing saved; restart to refresh question order.')
+            backup = path.with_name(f'{path.stem}.pre-batch-{uuid4().hex}.json')
+            with backup.open('xb') as stream:
+                stream.write(original)
+            stamp = datetime.now(timezone.utc).isoformat()
+            for (_, item), value in zip(pairs, values):
+                if value != 's':
+                    item['label'] = int(value)
+                    item['judgment'] = {'source':source, 'rater_id':rater_id, 'rated_at':stamp}
+            data['label_provenance'] = 'per-candidate judgment metadata; legacy labels may be unattributed'
+            _save(path, data)
+            print(f'Saved {sum(value != "s" for value in values)} ratings; backup: {backup}')
+            print('Skipped questions remain unlabeled; rerun to resume. Keep the displayed question order with your draft answers.')
+            return
+    except (EOFError, KeyboardInterrupt):
+        print('\nStopped. If confirmation was not completed, no ratings were changed.')
+
+
+def label(path, split, *, preview_chars=900, rater_id='local-human', assisted=False):
     if preview_chars < 100 or not rater_id.strip():
         raise ValueError('Preview must be >=100 characters and rater ID must be nonempty')
     path = Path(path)
@@ -75,7 +144,7 @@ def label(path, split, *, preview_chars=900, rater_id='local-human'):
                     break
                 elif answer in ('0', '1', '2', '3'):
                     item['label'] = int(answer)
-                    item['judgment'] = {'source': 'human', 'rater_id': rater_id,
+                    item['judgment'] = {'source': 'human_ai_assisted' if assisted else 'human', 'rater_id': rater_id,
                                         'rated_at': datetime.now(timezone.utc).isoformat()}
                     data['label_provenance'] = 'per-candidate judgment metadata; legacy labels may be unattributed'
                     _save(path, data)
@@ -99,5 +168,10 @@ if __name__ == '__main__':
     parser.add_argument('--split', choices=['dev', 'held_out'], default='dev')
     parser.add_argument('--preview-chars', type=int, default=900)
     parser.add_argument('--rater-id', default='local-human')
+    parser.add_argument('--batch', action='store_true', help='Show all unrated full questions, then enter all ratings and confirm before saving')
+    parser.add_argument('--assisted', action='store_true', help='Record ratings as human_ai_assisted when AI helped judge relevance')
     args = parser.parse_args()
-    label(args.data, args.split, preview_chars=args.preview_chars, rater_id=args.rater_id)
+    if args.batch:
+        label_batch(args.data, args.split, rater_id=args.rater_id, assisted=args.assisted)
+    else:
+        label(args.data, args.split, preview_chars=args.preview_chars, rater_id=args.rater_id, assisted=args.assisted)
