@@ -19,7 +19,7 @@ have separate gates. Open PRs are not assumed merged.
 | Ranking ablations / final sample | H2/H3 variants rejected; expanded final pool complete, all 40 judgments AI-assisted | Retain frozen production; independent qualified review remains unverified |
 | Evaluation reporting | Dev and expanded final-pool values/provenance documented | No independent quality or full-index recall claim |
 | Deployment / HTTPS / disk / restart | User-deferred until the end | Review billing and credits, configure hosted settings, verify persistence |
-| Final demo / release | Pending | Capture completed flows with truthful limitations after final gates |
+| Final demo / release | [Local demo script](demo.md) ready | Capture the final walkthrough using synthetic profile data |
 
 No hosted URL, unrestricted public readiness or independently measured ranking
 improvement is claimed. See [memory evidence](memory-results.md),

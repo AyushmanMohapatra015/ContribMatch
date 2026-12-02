@@ -42,4 +42,3 @@ WHEN new.languages IS NOT old.languages OR new.topics IS NOT old.topics
  DELETE FROM profile_vectors WHERE rowid=old.id;
  DELETE FROM profile_embeddings WHERE profile_id=old.id;
 END;
-
