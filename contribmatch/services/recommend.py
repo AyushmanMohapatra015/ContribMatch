@@ -45,22 +45,25 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
                                                               limit=k, candidate_k=k, filters=filters, now=now)
         if exclude_meta:
             candidates = [item for item in candidates if not is_meta_issue(item['title'])]
-        candidates = candidates[:50]
+        candidate_ids = [item['id'] for item in candidates[:50]]
     else:
-        candidates = [{'id':value} for value in candidate_ids]
-    now = now or datetime.now(timezone.utc)
+        candidate_ids = list(candidate_ids)
+
+    rows = db.execute('''SELECT i.id,i.title,i.html_url,i.number,i.labels,i.indexed_at,
+      i.updated_at,i.assignees,i.comments_count,r.language,r.full_name,
+      vec_distance_cosine(:profile_vector,v.embedding) AS cosine_distance
+      FROM json_each(:candidate_ids) AS candidate
+      CROSS JOIN issues i ON i.id=candidate.value
+      JOIN repositories r ON r.id=i.repo_id JOIN issue_vectors v ON v.rowid=i.id
+      WHERE ''' + predicate, dict(filter_params, candidate_ids=json.dumps(candidate_ids),
+                                  profile_vector=blob))
     skills = {value.lower() for value in profile['languages']}
     skills.update(re.findall(r'[\w+#.-]+', (profile['manual_skills'] or '').lower()))
     results = []
-    for candidate in candidates:
-        row = db.execute('''SELECT i.*,r.language,r.full_name,v.embedding FROM issues i
-          JOIN repositories r ON r.id=i.repo_id JOIN issue_vectors v ON v.rowid=i.id
-          WHERE i.id=:issue_id AND ''' + predicate, dict(filter_params, issue_id=candidate['id'])).fetchone()
-        if row is None:
-            continue
+    for row in rows:
         if exclude_meta and is_meta_issue(row['title']):
             continue
-        cosine = 1 - db.execute('SELECT vec_distance_cosine(?,?)', (blob, row['embedding'])).fetchone()[0]
+        cosine = 1 - row['cosine_distance']
         labels = json.loads(row['labels'] or '[]')
         requirements = {label.lower() for label in labels}
         if row['language']:
