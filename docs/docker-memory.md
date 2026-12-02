@@ -1,7 +1,9 @@
 # Docker packaging and memory gate
 
 Docker Desktop must be running with Linux containers. Build and local memory
-verification have passed; see memory-results.md for image-specific evidence.
+verification passed for historical v1 images; see memory-results.md for
+image-specific evidence. The final V2 gate is pending; use the separate
+[V2 runbook](v2-container-memory.md) and compose.memory.yaml for new runs.
 No Render tier is chosen from estimates. No paid provider is called here.
 
 ## Prepare and build (PowerShell)

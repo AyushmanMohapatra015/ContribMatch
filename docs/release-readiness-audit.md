@@ -1,3 +1,8 @@
+> Historical MVP audit. For current V2 status use
+> [the release checklist](final-acceptance-checklist.md). The original ownership,
+> single-turn and shared-profile descriptions below are superseded by V2
+> session ownership, spend controls and bounded conversation memory.
+
 # Reviewed MVP readiness audit
 
 Primary-agent review of Agent 2's draft, 2026-11-28. The original draft remains
@@ -38,3 +43,11 @@ The four opt-in Edge browser scenarios passed locally. Verify real GitHub-profil
 browser flows separately if those are included in release claims. Final hosting,
 persistent disk permissions, restart persistence and billing remain unverified.
 The user has explicitly deferred deployment until the local MVP is finished.
+
+## V2-06 implementation supersedes the original ownership finding
+
+Session-bound profiles, recommendation access and agent tools are implemented
+locally with expiry/reset and bounded per-IP quotas. V2-07 adds a persistent
+SQLite allowance for HTTP agent calls; see docs/sessions.md and
+docs/agent-spend-controls.md. Hosted verification and provider-side billing
+behavior remain outstanding; unrestricted public operation is not claimed ready.

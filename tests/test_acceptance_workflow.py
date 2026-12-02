@@ -461,7 +461,7 @@ class AcceptanceWorkflowTests(unittest.TestCase):
         ]
 
         with TestClient(
-            create_app(Settings(database_path=db_path, _env_file=None), encoder=FakeWorkflowEncoder())
+            create_app(Settings(database_path=db_path, session_secret='acceptance-test-secret-32-characters', _env_file=None), encoder=FakeWorkflowEncoder())
         ) as client1:
             db = connect(db_path)
             try:
@@ -481,12 +481,14 @@ class AcceptanceWorkflowTests(unittest.TestCase):
             rec1 = client1.get(f'/api/v1/recommend/{profile_id}').json()
             top_issue_id = rec1['recommendations'][0]['issue_id']
             top_url = rec1['recommendations'][0]['html_url']
+            persisted_cookie = client1.cookies.get('cm_session')
             self.assertEqual(rec1['recommendations'][0]['number'], 50)
 
         # Fresh application and encoder instances against the same file-backed database.
         with TestClient(
-            create_app(Settings(database_path=db_path, _env_file=None), encoder=FakeWorkflowEncoder())
+            create_app(Settings(database_path=db_path, session_secret='acceptance-test-secret-32-characters', _env_file=None), encoder=FakeWorkflowEncoder())
         ) as client2:
+            client2.cookies.set('cm_session', persisted_cookie)
             health = client2.get('/api/v1/health').json()
             self.assertEqual(health['issues_count'], 2)
             self.assertEqual(health['indexed_issues_count'], 2)
@@ -556,7 +558,7 @@ class AcceptanceWorkflowTests(unittest.TestCase):
         }
 
         with TestClient(
-            create_app(Settings(database_path=db_path, _env_file=None), encoder=v1_encoder)
+            create_app(Settings(database_path=db_path, session_secret='acceptance-test-secret-32-characters', _env_file=None), encoder=v1_encoder)
         ) as client_v1:
             manual_v1_id = client_v1.post(
                 '/api/v1/profiles', json={'manual_skills': 'Python, pytest'}
@@ -566,15 +568,20 @@ class AcceptanceWorkflowTests(unittest.TestCase):
 
             self.assertEqual(client_v1.get(f'/api/v1/recommend/{manual_v1_id}').status_code, 200)
             self.assertEqual(client_v1.get(f'/api/v1/recommend/{gh_v1_id}').status_code, 200)
+            persisted_cookie = client_v1.cookies.get('cm_session')
 
         # Restart with v2 encoder before reindexing issues or refreshing v1 profiles.
         with TestClient(
             create_app(
-                Settings(database_path=db_path, agent_enabled=True, _env_file=None),
+                Settings(database_path=db_path, agent_enabled=True, session_secret='acceptance-test-secret-32-characters',
+                         llm_provider='test',llm_model='fake',agent_input_usd_per_million='1',
+                         agent_output_usd_per_million='1',agent_daily_usd_limit='1',agent_total_usd_limit='2',
+                         agent_daily_request_limit=10,agent_total_request_limit=20,_env_file=None),
                 encoder=v2_encoder,
                 model_factory=lambda: (_ for _ in ()).throw(RuntimeError('internal-secret-token')),
             )
         ) as client_v2:
+            client_v2.cookies.set('cm_session', persisted_cookie)
             self.assertEqual(client_v2.get('/api/v1/health').json()['embedding_model'], 'workflow-model-v2')
 
             # Hybrid/semantic search fail safely with 503; keyword search keeps working.

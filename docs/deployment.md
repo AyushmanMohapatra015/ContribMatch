@@ -13,8 +13,8 @@ Use a single Docker web service from the tested commit. Set:
 - LANGSMITH_TRACING=false
 - HF_HUB_OFFLINE=1
 
-Use HTTPS and sign in with username `demo` and the configured password. All
-reviewers share profile access; use synthetic/public demo profiles, never upload
+Use HTTPS and sign in with username `demo` and the configured password. The shared password gates entry; V2 sessions additionally scope profile access.
+Use synthetic/public demo profiles, never upload
 the original personal database. Health path: `/api/v1/health`, intentionally
 unauthenticated and limited to aggregate status. Keep provider keys unset.
 
@@ -22,7 +22,8 @@ Attach persistent storage at /data; only files under the mount persist. Verify
 uid 10001 can create/write the SQLite file on the mounted volume; do not assume
 image-time chown applies to a runtime mount. Keep one worker/instance. Select
 memory using measured agent-disabled workloads and host startup behavior; the
-512MiB local result does not establish cloud suitability.
+V2 512 MiB workload failed its headroom gate. The 2 GiB offline run passed,
+but does not establish hosted capacity or account pricing. See memory-results.md.
 
 After startup, use the host service shell to initialize/ingest a public demo
 index and embed it using repository CLI instructions. Disk access is needed at
@@ -41,3 +42,12 @@ Official references checked 2026-11-28:
 
 Hosting execution, billing selection, mounted-volume permissions and restart
 verification are PENDING. No native Render authentication feature is assumed.
+
+## V2-06 session ownership
+
+The shared-demo gate remains available, with the paid agent disabled in restricted
+mode. Anonymous per-session ownership now additionally protects profiles and
+profile-based recommendations/agent evidence. See docs/sessions.md. Hosted
+operators must set HOSTED_MODE=true, a persistent random SESSION_SECRET of at
+least32 characters, and COOKIE_SECURE=true behind HTTPS before serving real data.
+This does not verify GitHub identity or make paid public access deployment-ready.

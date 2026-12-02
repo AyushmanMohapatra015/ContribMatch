@@ -2,13 +2,21 @@
 
 Find open-source issues that match your skills using hybrid search and grounded AI explanations.
 
-**Status: early development.** Database storage, GitHub ingestion, CPU embedding indexing, CLI search, and FastAPI search/health endpoints are implemented. Offline tests use synthetic vectors; real-model verification is pending. Manual/GitHub profiles and heuristic personalized recommendations are implemented; the LLM agent is not yet implemented. No retrieval-quality or deployment results are claimed.
+**Status: local V2 implementation, release validation in progress.** Hybrid
+retrieval, session-owned developer profiles, personalized recommendations,
+browser filters and optional tool-grounded LangGraph conversations are implemented.
+The expanded local snapshot has 3,007 open indexed issues. Real CPU embeddings
+have been exercised; the offline container gate passes at 2 GiB and fails the
+headroom requirement at 512 MiB. Human recommendation-quality validation and
+hosting remain pending. See the [release checklist](docs/final-acceptance-checklist.md).
 
-## Planned workflow
+## How it works
 
-GitHub issues â†’ SQLite â†’ keyword and vector retrieval â†’ reciprocal rank fusion â†’ developer-aware ranking â†’ tool-grounded explanations.
-
-The core will run locally. Hosted LLM access will use a small replaceable interface; LangSmith tracing will be optional. Subscriptions are not required for database verification.
+GitHub issues -> SQLite FTS5 + local MiniLM vectors -> reciprocal rank fusion
+-> heuristic developer-aware ranking -> optional tool-grounded explanations.
+This is a retrieval-augmented application: the agent can retrieve issue evidence
+and explain it with source links. Search and recommendations work with the paid
+agent disabled. Gemini/Nebius integrations are replaceable; LangSmith is optional.
 
 ## Local setup
 
@@ -27,7 +35,7 @@ The repository is private during initial development; cloning requires authorize
 
 The database command creates `data/contribmatch.db`. Override its location with
 `--path PATH` or the `DATABASE_PATH` environment variable. It does not automatically
-load `.env`; `.env.example` documents planned application configuration.
+load `.env`; `.env.example` documents application configuration.
 
 ## Verify the foundation
 
@@ -88,17 +96,18 @@ updated, unchanged, and stale-skipped counts plus final database totals.
 Run it again to check idempotency; existing issues keep their local IDs.
 A failing repository does not undo previously committed repositories.
 
-The live volume probe collected 452 issues with a 150-per-repo cap; a higher cap
-can supply more data from the larger repos. FastAPI and Flask each returned
-only one open issue at the time of that check. The 500-issue gate remains pending.
+The expanded local snapshot in `data/corpus-v2.db` contains 3,685 stored issues,
+with 3,007 open indexed issues recorded by the V2 Docker workloads. Local data is
+not bundled with a clone. See [corpus synchronization](docs/corpus-sync.md) for
+the 15-repository configuration, authenticated reads and incremental refresh.
 
 Use `--repos owner/repo,owner/repo` to select sources and `--path PATH` to select
 a database. Public API reads can run without a token but have lower quotas.
 For incremental changes, pass `--since 2026-11-26T00:00:00Z` with an appropriate
 UTC timestamp. This includes closed issues and removes them from search indexes.
-There is no automatic sync watermark: capped batches are not complete snapshots.
-Use an overlapping timestamp window and repeat/split windows as needed; do not
-advance a cursor past unprocessed changes. Deletions and issue transfers need
+`--incremental` maintains per-repository watermarks with an overlapping change
+window; truncated deltas are rejected without advancing the watermark. Explicit
+`--since` is a separate mode and does not advance incremental checkpoints. Deletions and issue transfers need
 separate reconciliation and are not inferred from missing capped results.
 
 Ingestion invalidates vectors when embedding inputs change. Run the embedding
@@ -137,10 +146,12 @@ The title, repo name, language, topics and labels precede the body; MiniLM's tok
 limit truncates long inputs. Model revisions are not pinned yet, so results are
 not claimed reproducible across future model updates.
 
-Hybrid search fuses top-50 BM25 and cosine candidates using RRF with constant 60.
+Hybrid search uses BM25 and cosine candidates with RRF constant 60. API search
+uses a fixed 1,000-wide channel window; recommendation reranking uses up to 50
+eligible candidates. See [discovery UI](docs/discovery-ui.md) for paging bounds.
 Scores are ranking values, not match probabilities. Ties use issue ID after
-retrieval; KNN boundary ties can still select a different subset. Filters beyond
-open/non-PR issues are not implemented. Keyword search does not need the model.
+retrieval; KNN boundary ties can still select a different subset. Language, update age, unassigned and exact good-first-issue-label filters are
+available in the API/UI and apply before candidate limits. Keyword search does not need the model.
 Do not compare vectors from different models; a mismatch requires reindexing.
 
 See [Sentence Transformers](https://www.sbert.net/docs/package_reference/sentence_transformer/model.html)
@@ -169,12 +180,15 @@ lock serializes search to prevent duplicate model loads and concurrent inference
 Use one worker initially: each additional worker would load its own model.
 
 Search accepts `q` (1–2000 characters, not whitespace-only), `limit` (1–100),
-`mode` (keyword/semantic/hybrid), and `state=open`. Other filters are deferred.
+`mode` (keyword/semantic/hybrid), `state=open`, `offset`, and optional
+`language`, `max_age_days`, `unassigned_only`, `good_first_issue_only` filters.
+Recommendation endpoints accept the same filters and pagination. See
+[discovery UI](docs/discovery-ui.md) for candidate windows and snapshot limits.
 `total_results` counts returned results. `match_score` is raw RRF, not a
 percentage. `index_updated_at` is the latest repository fetch timestamp,
 not proof that all vectors are current. Health is a database liveness check,
 not semantic-search readiness; it reports indexed counts and whether a model
-has loaded. The LLM is not implemented and reports unavailable.
+has loaded. LLM availability stays conservative without a live-provider probe.
 Missing models/model mismatch and database failures return HTTP 503; invalid
 parameters return 422. Responses omit internal exception paths.
 
@@ -199,19 +213,22 @@ Username-based refresh preserves profile IDs; each manual-only POST creates
 a separate profile. Model inference completes before profile writes begin.
 
 GET `/api/v1/recommend/{profile_id}?limit=10` retrieves up to 50 hybrid
-candidates using the stored profile vector, then applies the planned weights:
+candidates using the stored profile vector, then applies heuristic weights:
 cosine 0.45, explicit skill overlap 0.25, difficulty-label match 0.15, recency
 0.10 (30-day half-life), engagement/assignment availability 0.05. Cosine is
 clipped to [0,1] for scoring. Difficulty is beginner only for `good first issue`,
 otherwise unknown with a neutral score. Effort is unknown. Explanations are
 factual templates; scores are heuristics, not calibrated success probabilities.
 All candidates are scored by exact cosine, including keyword-only candidates.
-Recommendations are recorded locally as history. No accounts or authentication
-are implemented yet: use the local-only server binding from the startup command.
+Recommendations are recorded locally as history. Signed anonymous browser
+sessions scope profiles, recommendations and agent evidence to their owner, with
+expiry/reset and per-IP quotas. This does not verify GitHub identity. See
+[sessions](docs/sessions.md); use the local-only server binding during development.
 
-Real-model search, live GitHub profile extraction, and recommendation quality
-remain pending hands-on verification; automated tests use synthetic embeddings
-and mocked GitHub data. Model/dependency setup is required before profile POSTs.
+Real-model search, public GitHub profile extraction and Docker workloads have
+been exercised locally. Offline tests use synthetic embeddings and mocked GitHub
+data. Independent human recommendation-quality validation remains pending.
+Model/dependency setup is required before profile POSTs.
 
 ## Optional LangGraph agent (T10)
 
@@ -220,9 +237,12 @@ and mocked GitHub data. Model/dependency setup is required before profile POSTs.
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-The agent graph binds four read-only tools: local `search_issues`, tentative
-`analyze_difficulty`, evidence-based `explain_match`, and live GitHub
-`check_issue_status` (cached at most five minutes). Provider creation is isolated
+The agent graph binds five read-only tools: local `search_issues`, tentative
+`analyze_difficulty`, evidence-based `explain_match`, live GitHub
+`check_issue_status` (cached at most five minutes), and `get_repo_context`
+(public root listing or contribution guide, 4 KiB text, 15-minute cache).
+See [repository context](docs/repository-context.md) for allowed paths, source
+citations and untrusted-content handling. Provider creation is isolated
 in `agent/provider.py`. Core search/ranking works without these dependencies.
 
 For an explicit live CLI run, set process environment variables `LLM_PROVIDER`
@@ -233,10 +253,10 @@ and `GEMINI_API_KEY` locally. The CLI does not read `.env`. Never commit keys.
 .\.venv\Scripts\python.exe -m contribmatch.agent_cli "Find Python testing issues and cite their GitHub URLs"
 ```
 
-Runs may consume provider quota. No default model ID is assumed. Other providers
-require a small tested adapter; compatibility is not presumed. Optional LangSmith
-tracing can remain disabled. There is no agent HTTP endpoint until T11 and no
-cross-turn memory in T10. Each CLI invocation is a separate turn.
+Runs may consume provider quota. No default model ID is assumed. Gemini and
+Nebius have provider adapters; other providers require a tested adapter.
+Optional LangSmith tracing can remain disabled. Each CLI invocation is a separate
+turn; the HTTP API described below supports session-owned conversation memory.
 
 The graph allows five actual tool calls and a 30-second async deadline; individual
 provider requests have a 20-second timeout and no provider retries. Tool failures
@@ -249,8 +269,8 @@ it is not a guarantee that every claim is entailed by evidence. Text from issues
 is untrusted data. The final prose is not yet provider-schema constrained.
 
 Offline tests execute the real compiled graph against scripted models, without
-API keys. Live model tool calling and structured-output capability still need
-account-level verification. See the [LangGraph quickstart](https://docs.langchain.com/oss/python/langgraph/quickstart).
+API keys. Nebius CLI and HTTP tool calling succeeded in earlier local checks; Gemini
+completion and current V2 live-provider UI success remain unverified. See the [LangGraph quickstart](https://docs.langchain.com/oss/python/langgraph/quickstart).
 
 ## Nebius provider adapter
 
@@ -272,34 +292,39 @@ CI installs both provider extras. No real API keys are used by automated tests.
 
 ## Agent HTTP API (T11)
 
-`POST /api/v1/agent/chat` accepts `message` and optional `profile_id`. It is
+`POST /api/v1/agent/chat` accepts `message`, optional `profile_id`, and optional `thread_id`. It is
 **disabled by default**. In the server terminal, set `AGENT_ENABLED=true` plus
 process variables `LLM_PROVIDER`, `LLM_MODEL`, and the matching API key, then
 restart Uvicorn. These provider variables must be in the server process;
 setting them in a different terminal does not affect an already-running server.
 No model requests happen during startup or health checks.
 
-The API returns `thread_id` (a per-turn identifier), `memory_enabled=false`,
+The API returns a reusable `thread_id`, `memory_enabled=true`,
 `response` (summary, recommendations, tools_used, citations), `agent_status`
-(success/partial), and `failure_codes`. Passing `thread_id` in a request is
-rejected until memory is implemented. Missing profiles return 404, invalid
-inputs 422, concurrent turns 429, and disabled/setup/failed agent turns 503.
+(success/partial), and `failure_codes`. Send the same `thread_id`, session cookie,
+and selected `profile_id` on follow-up requests. Missing, expired, foreign, or
+profile-mismatched threads return 404 before provider construction. Invalid
+inputs return 422, concurrent turns 429, and disabled/setup/failed turns 503.
+Only successful exchanges enter a rolling six-message SQLite history with a
+seven-day idle TTL. Resetting the session deletes it. See
+[conversation memory](docs/agent-memory.md) for retention and truncation details.
 Partial turns with a valid profile attempt local recommendation fallback;
 fully successful turns return tool-grounded prose, not fabricated structured
 recommendations. Local fallback writes normal recommendation history.
 
-One turn is allowed at a time per process, with five tool calls, a 30-second
-async deadline and provider limits described above. These are usage controls,
-not currency caps. Keep the server on 127.0.0.1 with one worker; no authentication,
-per-user quota or public-host billing protection is implemented. Health's
+One turn is allowed at a time per process, with an additional SQLite lease per
+thread across workers. Every run retains the four-model-call, five-tool-call,
+30-second deadline and provider output limits. The HTTP API requires explicit
+[provider spending allowances](docs/agent-spend-controls.md); these application
+controls do not guarantee a provider billing hard stop. Health's
 `llm_available=false` remains conservative: no live-provider readiness probe is
-performed, and it must not be interpreted as proof that configured keys fail.
+performed. Hosted deployment and unrestricted public paid access remain pending.
 
 The CLI now reports missing optional dependencies separately from configuration
 errors. Missing `langchain_openai` caused the observed Nebius setup failure;
 that invocation never reached inference. The dependency was subsequently
-installed and its mocked HTTP protocol roundtrip passed. Real Nebius inference
-and API verification remain pending user execution.
+installed; mocked protocol checks and earlier live Nebius CLI/HTTP runs passed.
+A successful live-provider run through the current V2 browser remains pending.
 
 ## Minimal web UI (T12)
 
@@ -314,14 +339,18 @@ Issue text is rendered as text, never injected HTML; no external JS/fonts/CDNs.
 
 The page uses the same API contracts. Partial agent responses are displayed
 alongside any local fallback recommendations. Profiles last in page memory
-until reload; persisted profile records remain in SQLite. Conversation memory
-is still off. There are no automatic agent retries, background agent requests,
-or credential inputs. The UI is local-only until authentication is implemented.
+until reload; persisted profile records remain in SQLite. The UI carries
+conversation threads across follow-ups with fresh credit consent for each send.
+Profile changes or New conversation clear browser continuity; Reset my session
+deletes its active database records. There are no automatic agent retries,
+background agent requests, or credential inputs. The Data & Privacy notice
+explains storage, retention and external service flows.
 
-Browser verification: real keyword search and manual-profile recommendations
-passed against the 752-issue index with AGENT_ENABLED=false. No paid calls were
-made. Enabled agent UI, mobile viewport and live GitHub-username UI walkthroughs
-remain pending; API behavior is separately covered by offline tests.
+Browser verification includes Edge desktop/mobile search, profile clones, filters,
+pagination, score factors, loading states and session reset. Chat continuity and
+expiry use controlled HTTP responses; real agent API/graph behavior is tested
+with fake models, and real HTTP partial/fallback UI uses a failing factory.
+No paid calls were made for V2-10. See [browser checks](docs/browser-smoke.md).
 
 ## Reliability checks (T13)
 
@@ -334,15 +363,14 @@ paid requests. Server work may continue after browser cancellation.
 
 ## Docker and memory verification (T14)
 
-See [docs/docker-memory.md](docs/docker-memory.md) for build, WAL-safe snapshot,
-2 GB baseline and 512 MB workload commands. The container uses CPU embeddings,
-a non-root single worker, separate database copy and disabled agent. Actual
-image build and memory measurements are pending; no hosting tier is verified.
-
-Docker update (2026-11-28): the Bookworm-based image built successfully and
-both 2 GiB and 512 MiB local search/profile workloads passed with no OOM.
-See [measured memory results](docs/memory-results.md). Agent-inclusive memory
-and cloud deployment remain unverified; this supersedes earlier build-pending notes.
+See [V2 container commands](docs/v2-container-memory.md) for the isolated
+fake-agent workload and [memory evidence](docs/memory-results.md) for results.
+The tested image uses cached CPU embeddings, one non-root worker and no extra
+swap. Both caps completed the workload: 2 GiB passed with 904.63 MiB peak;
+512 MiB failed the required headroom margin with memory-limit pressure.
+The benchmark exercises real graph/tools/memory with fake inference and no
+network. It does not verify provider transport or cloud hosting. Historical
+v1 agent-disabled results are documented separately and do not override V2.
 
 ## Recommendation evaluation (T15)
 
@@ -358,3 +386,25 @@ See [architecture](docs/architecture.md), [browser smoke checks](docs/browser-sm
 and [restricted deployment preparation](docs/deployment.md). Deployment is deferred
 until local acceptance is complete. Optional restricted-demo mode is a shared
 reviewer gate, not individual-user privacy or production authentication.
+
+
+V2-11 local memory measurements are recorded; deployment remains deferred.
+Use 2 GiB as the passing local reference. No paid hosting tier is selected.
+
+## V2 validation and remaining work
+
+PR #29 passed four Windows/Linux Python 3.11/3.12 foundation jobs plus Linux
+Chromium and Windows Edge browser integration jobs (141 offline unit tests).
+Browser CI uses synthetic vectors and controlled agent responses; real-model
+container checks are separate. No retrieval-quality gain is established by CI.
+
+- [Evaluation report and limitations](docs/evaluation-report.md): 36-pair
+  AI-assisted dev, ablation and 40-pair expanded final-pool results recorded;
+  independent qualified validation remains pending.
+- [Memory results](docs/memory-results.md): 2 GiB offline PASS; 512 MiB headroom FAIL.
+- [Release checklist](docs/final-acceptance-checklist.md): explicit open gates.
+- [Deployment preparation](docs/deployment.md): hosting deferred until the end.
+
+For local browser verification, use installed Edge with `--channel msedge` in
+all three modes documented in [browser smoke checks](docs/browser-smoke.md).
+Downloaded Playwright Chromium is optional locally; CI installs its own browser.

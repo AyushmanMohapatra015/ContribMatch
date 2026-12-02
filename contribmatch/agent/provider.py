@@ -2,9 +2,9 @@
 import os
 
 
-def get_chat_model():
-    provider = os.getenv('LLM_PROVIDER', 'gemini').strip().lower()
-    model = os.getenv('LLM_MODEL')
+def get_chat_model(provider=None, model=None):
+    provider = (provider or os.getenv('LLM_PROVIDER', 'gemini')).strip().lower()
+    model = model or os.getenv('LLM_MODEL')
     if not model:
         raise ValueError('Set LLM_MODEL to an available tool-capable model ID')
     if provider == 'nebius':
@@ -23,4 +23,4 @@ def get_chat_model():
         raise ValueError('Set LLM_MODEL and GEMINI_API_KEY in the process environment')
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(model=model, api_key=key, temperature=0,
-                                  max_retries=0, timeout=20)
+                                  max_retries=0, timeout=20, max_output_tokens=1024)

@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import unittest
+from pathlib import Path
 
 from contribmatch.database import connect, initialize
 
@@ -21,7 +22,7 @@ class DatabaseTests(unittest.TestCase):
     def test_initialization_and_constraints(self):
         self.db.commit()
         initialize(self.db)
-        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],2)
+        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],5)
         self.assertEqual(self.db.execute('PRAGMA foreign_keys').fetchone()[0],1)
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE issues SET state='invalid'")
@@ -53,12 +54,19 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM issue_embeddings').fetchone()[0],0)
 
     def test_version_one_migration_preserves_data(self):
+        self.db.close()
+        self.db=connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript((Path(__file__).parent/'fixtures/schema_v2.sql').read_text(encoding='utf-8'))
+        self.db.execute("INSERT INTO repositories(github_id,owner,name,full_name,indexed_at) VALUES(1,'o','r','o/r','now')")
+        self.db.execute("""INSERT INTO issues(github_id,repo_id,number,title,created_at,updated_at,html_url,indexed_at)
+          VALUES(2,1,1,'python testing','now','now','https://example.com','now')""")
         self.db.commit()
         self.db.execute('DROP TRIGGER repositories_vector_invalidate')
         self.db.execute('PRAGMA user_version=1')
         initialize(self.db)
         self.assertEqual(self.db.execute('SELECT title FROM issues WHERE id=1').fetchone()[0],'python testing')
-        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],2)
+        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0],5)
         self.vector()
         self.db.execute("UPDATE repositories SET topics='[\"testing\"]' WHERE id=1")
         self.assertEqual(self.db.execute('SELECT count(*) FROM issue_vectors').fetchone()[0],0)

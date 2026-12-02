@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local evaluation snapshots and human annotations
 data/evaluation*/
+.venv-bench/
+data/browser-v2/
+data/v2-memory/

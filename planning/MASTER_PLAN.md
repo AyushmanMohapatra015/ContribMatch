@@ -1,8 +1,16 @@
 # MASTER PLAN — ContribMatch
 
-**Status: FINAL**
-**Version:** 1.0
-**Date:** 2026-11-26
+**Status: REVIEW-READY DRAFT**
+**Version:** 2.0-draft
+**Date:** 2026-11-28 (original v1.0: 2026-11-26)
+
+> [!IMPORTANT]
+> **v2 continuation plan appended at the end (Section 13).** Sections 1–12 are
+> the original v1 plan, preserved as the implementation baseline. The v1 work
+> is complete at commit `f62bf37`. The continuation plan extends the project
+> for 12–15 additional working days, building on verified v1 results.
+>
+> See `planning/continuation/` for detailed findings, roadmap, and change summary.
 
 ---
 
@@ -27,12 +35,19 @@
 8. Agent uses tools (GitHub API lookup, codebase context retrieval) to answer with sourced information.
 
 ### Core Value Proposition
-The first semantic issue recommender for open-source contributors. Existing tools filter by labels; ContribMatch understands what issues actually require and why they match a specific developer.
+An open-source, self-hostable developer tool that matches skills and public
+GitHub signals to open-source issues using local SQLite hybrid search,
+transparent heuristic score components, and optional grounded LLM explanations.
 
-### Differentiation (Candid Assessment)
-- **What's genuinely new:** No existing public tool does semantic skill-to-issue matching with personalized explanations. All competitors use label/language filtering.
-- **What's not new:** Semantic search, embeddings, and LLM agents are well-understood techniques. The engineering is not novel; the application to this specific user problem is.
-- **Overlap:** OpenSauced does contributor analytics but not issue recommendation. Academic systems (ConRec, DevRec) exist in papers but not as usable tools.
+> [!NOTE]
+> **v2 positioning & data-flow correction (2026-11-28):**
+> - **Retired claims:** Unsupported exclusivity claims (*"first semantic issue recommender"*, *"all competitors only use labels"*, *"no existing public tool..."*) are retired. OpenSauced StarSearch, GitHub semantic search/Copilot, and PR-Agent already offer semantic issue search.
+> - **Accurate data flows:** Core search and heuristic ranking run locally on SQLite; creating a profile from a `github_username` calls GitHub's public REST API; enabling the optional agent (`AGENT_ENABLED=true`) sends queries, profile summary, and retrieved issue/repo excerpts to the configured LLM provider (`nebius` or `gemini`); optional `LANGSMITH_TRACING=true` sends traces to LangSmith; hosted deployments persist profiles/sessions/threads on the host's `/data` disk.
+
+### Differentiation (Positive, Evidence-Based — updated 2026-11-28)
+- **Local-first runnable core:** Search, indexing, profiles, and heuristic scoring run locally in a single SQLite database (`FTS5` + `sqlite-vec` + local CPU embeddings) without requiring a paid SaaS subscription or external LLM key.
+- **Inspectable ranking signals:** Every personalized recommendation exposes explicit `score_components` (cosine similarity, skill overlap, difficulty match, recency, engagement) rather than opaque black-box ordering.
+- **Replaceable, bounded agent layer:** When enabled, the optional LangGraph agent uses read-only tools, strict call/budget limits, untrusted-input boundaries, and citation-origin checks (`github.com` URL verification against tool evidence).
 
 ### Role Requirement Mapping
 
@@ -62,7 +77,15 @@ The first semantic issue recommender for open-source contributors. Existing tool
 
 ### Feature Tiers
 
-**Essential (must ship):**
+> [!NOTE]
+> **v1 completion status (2026-11-28, commit `f62bf37`):** Essential v1 items
+> shipped locally (752 issues across 5 repos, hybrid search, profiles, heuristic
+> ranking, optional 4-tool LangGraph agent with Nebius support, Docker CPU image,
+> 77 offline tests). Deferred to v2 in Section 13: independent human evaluation,
+> periodic/incremental sync, cross-turn agent memory, UI filters, session
+> isolation/rate limits, and cloud deployment.
+
+**Essential (must ship — historical v1 scope):**
 - Issue ingestion from ≥5 GitHub repos
 - Developer profile from GitHub username or manual input
 - Semantic + keyword hybrid search
@@ -88,7 +111,14 @@ The first semantic issue recommender for open-source contributors. Existing tool
 - Browser extension
 - Large-scale repo coverage
 
-### Demo Narrative (2–3 minutes)
+### Demo Narrative (2–3 minutes — historical v1 script)
+
+> [!NOTE]
+> **v2 reconciliation:** The v1 index currently contains **752** issues (not 2,000+),
+> evaluation uses **150** pooled pairs (not 50) with only AI-assisted diagnostic
+> labels so far, and v1 `AgentTools` does not yet include a repo file-tree tool
+> (step 5 below is targeted in Section 13 as `V2-06`).
+
 1. *"Let me show you ContribMatch. I'll enter my GitHub username."* (15s)
 2. *"It analyzed my profile — it found I'm strong in Python, familiar with FastAPI and CLI tools, and I've been contributing to testing frameworks."* (20s)
 3. *"Now it's searching across 2,000+ indexed issues. Watch the ranked results come back with match explanations."* (20s)
@@ -100,6 +130,12 @@ The first semantic issue recommender for open-source contributors. Existing tool
 ---
 
 ## 2. Scope and Schedule
+
+> [!NOTE]
+> **Historical v1 Baseline (Completed):** The 48-hour / 7-day schedule below
+> governed the initial v1 build (T1–T17, merged through PR #16 at `f62bf37`).
+> The one-week deadline no longer applies. See **Section 13** for the active
+> 12–15 working-day v2 continuation schedule.
 
 ### Hour Budget
 
@@ -402,6 +438,14 @@ Client POST /api/v1/recommend
 
 ## 5. Data and Database Design
 
+> [!NOTE]
+> **v1 Implementation Reconciliation:** The authoritative schema is `contribmatch/schema.sql`.
+> Differences vs. the v1 draft below: `issue_vectors` and `profile_vectors` specify
+> `distance_metric=cosine`; `issues_fts` indexes a `searchable_issues` view (`state='open' AND is_pull_request=0`);
+> invalidation triggers (`issues_vector_invalidate`, `profiles_ad`, `profiles_au`, `repositories_vector_invalidate`)
+> prune stale vectors on edits; `eval_labels.relevance` enforces `CHECK(relevance BETWEEN 0 AND 3)`;
+> and there is no `data/seed_issues.json` fallback file (v1 uses SQLite snapshots via `scripts/backup_database.py`).
+
 ### Data Sources
 
 | Source | Access Method | Constraints | Expected Volume |
@@ -639,6 +683,13 @@ GROUP BY r.profile_id;
 
 ## 6. APIs and Component Contracts
 
+> [!NOTE]
+> **v1 Implementation Reconciliation:**
+> - `POST /api/v1/ingest` is **not** exposed over HTTP; ingestion (`python -m contribmatch.ingest`) and embedding (`python -m contribmatch.embed`) are CLI-only.
+> - `POST /api/v1/agent/chat` enforces `extra='forbid'` and rejects `thread_id` in v1 (`memory_enabled: false`, single-turn only; multi-turn memory is scheduled in Section 13 `V2-09`).
+> - `GET /api/v1/health` returns `issues_count`, `indexed_issues_count`, `index_updated_at`, `embedding_model`, `embedding_model_loaded`, and conservatively sets `llm_available: false`.
+> - Runtime config uses `LLM_PROVIDER`, `LLM_MODEL`, `GEMINI_API_KEY`, `NEBIUS_API_KEY`, `AGENT_ENABLED`, `LANGSMITH_TRACING`, `RESTRICTED_DEMO`, and `DEMO_ACCESS_PASSWORD` (see `.env.example` and `contribmatch/config.py`).
+
 ### Essential Endpoints
 
 #### `POST /api/v1/profiles`
@@ -834,6 +885,14 @@ Trigger issue ingestion (admin endpoint).
 
 ## 7. AI, Retrieval, and Recommendation Behavior
 
+> [!NOTE]
+> **v1 Implementation Reconciliation:**
+> - `recommend()` retrieves up to `min(max(count, 50), 1000)` candidates via `SearchService`, removes exact administrative titles (`is_meta_issue`), and reranks top-50 (not top-20).
+> - `issue_text()` feeds `title`, `full_name`, `language`, `topics`, `labels`, and `body` before MiniLM's 256-token truncation.
+> - `difficulty` in v1 only distinguishes `'good first issue'` (`beginner`) vs `unknown`, and `estimated_effort` is `None`.
+> - LangGraph runs a bounded tool-calling loop (max 5 tool calls, `recursion_limit=15`, 30s timeout) with citation-origin checking; thread memory is disabled in v1.
+> - **Known v1 issue targeted in v2 (`V2-02`):** Passing `profile_summary` prose to FTS5 and using raw label-union Jaccard degraded hybrid/personalized retrieval quality.
+
 ### Retrieval Pipeline
 
 **Baseline:** Label-only filtering (GitHub's approach) — `SELECT * FROM issues WHERE labels LIKE '%good first issue%' AND ...`
@@ -949,6 +1008,11 @@ If the agent proves infeasible, the fixed pipeline is the fallback, and it's ful
 
 ## 8. Evaluation
 
+> [!NOTE]
+> **v1 Implementation & T15 Amendment Reconciliation:**
+> - Executable protocol is `docs/evaluation.md` (150 pooled pairs across 5 profiles: 90 dev / 60 held-out; 7 compared methods).
+> - DeepEval is not used. `data/evaluation-v1/AI-EVALUATION-REPORT.md` records 150 AI-assisted diagnostic labels (`personalized`: 0.628 dev / 0.702 held-out vs `label_only`: 0.645 dev / 0.625 held-out vs `hybrid`: 0.352 dev / 0.343 held-out). These are diagnostic only — **independent human validation remains pending (`V2-01`, `V2-03`)**.
+
 ### Success Definition
 A recommendation is successful if the developer agrees it's a relevant issue they could realistically work on, given their skills.
 
@@ -1060,7 +1124,11 @@ If hybrid search fails to outperform label-only baseline:
 - **Cost tracking:** Count Gemini API calls per request; log tokens used
 
 ### Security and Privacy
-- **No user authentication** (prototype — appropriate for portfolio)
+
+> [!NOTE]
+> **v1/v2 reconciliation:** v1 shipped `RESTRICTED_DEMO` (shared Basic-auth password `>=32` chars forcing `AGENT_ENABLED=false`) for trusted reviewers. Public multi-user isolation (session cookies, profile/thread/tool ownership, GitHub-username isolation, rate limits, untrusted-input sanitization, and atomic spend controls) is planned in **Section 13 (`V2-06`, `V2-07`, `V2-09`)**. Never treat user-submitted manual skills, prompts, or multi-turn threads as public non-sensitive data.
+
+- **No user authentication** (v1 prototype baseline; session ownership added in `V2-06`)
 - **GitHub tokens:** Stored in environment variables, never logged or exposed in API responses
 - **Gemini API key:** Same treatment
 - **User data:** Only public GitHub profiles and manually entered skills. No private data.
@@ -1109,7 +1177,11 @@ services:
       retries: 3
 ```
 
-**Render.com deployment:**
+**Render.com deployment (historical v1 draft — superseded by `docs/deployment.md` and Section 13 `V2-12`):**
+
+> [!WARNING]
+> **Verified 2026-11-28 (`render.com/docs/disks`):** Render's **Free tier ($0/mo) does NOT support persistent disks** and spins down after 15 minutes. Persistent SQLite requires at minimum **Render Starter ($7/mo, 512 MB RAM, 0.5 CPU) + Persistent Disk ($0.25/GB/mo)**, or **Standard ($25/mo, 2 GB RAM, 1 CPU)** if memory requires >512 MB. Rebuilt v1 peaked at ~562 MiB at 2 GiB cap and has not been retested at 512 MiB.
+
 1. Push to GitHub
 2. Connect repo in Render dashboard
 3. Set environment: Docker, set env vars
@@ -1576,7 +1648,12 @@ MIT
 
 ---
 
-## Cost Estimate
+## Cost Estimate (Historical v1 Budget — Superseded by Section 13.7)
+
+> [!NOTE]
+> The table below reflects the original 7-day v1 estimate. Render's free tier
+> lacks persistent disks; see **Section 13.7** for verified v2 costs and
+> credit-spending controls across Nebius, Render, LangSmith, Toloka, and Google.
 
 | Item | Cost | Notes |
 |---|---|---|
@@ -1623,3 +1700,449 @@ evaluation dataset sizing: five synthetic profiles, 30 pooled candidates each,
 90 development and 60 held-out human judgments. Compare seven methods including
 personalized before/after the title policy. Reports describe pool ranking, not
 full-index recall. Human labels are mandatory; evaluation results remain pending.
+
+
+---
+
+## 13. v2 Continuation Plan (12–15 Working Days)
+
+**Status:** REVIEW-READY DRAFT (awaiting primary-agent & user review; NOT FINAL APPROVED)
+**Version:** 2.0-draft
+**Date:** 2026-11-28
+**Assumed Pace:** **5 focused hours/day** across **15 working days (75h total envelope)** = ~60–65h scheduled committed work (including required integration, testing, and documentation on Days 13–14) + **10h genuine unassigned contingency capacity (Day 7 & Day 15)**.
+
+---
+
+### 13.1 Verified v1 Implementation Baseline (`f62bf37`)
+
+| Area | Implemented & Verified in v1 | Known v1 Limitations / Unverified Areas |
+|---|---|---|
+| **Core Tests & CI** | 77 offline tests pass; GitHub Actions covers Windows/Linux, Python 3.11/3.12 | No independent human evaluation; no live-provider UI smoke pass |
+| **Corpus & Ingestion** | `GitHubClient` + CLI `ingest.py` (`752` open non-PR issues across 5 repos) | Small static snapshot; closed-issue drift; CLI-only |
+| **Storage & Indexes** | `contribmatch/schema.sql`: SQLite + FTS5 (`searchable_issues` view) + `sqlite-vec` `float[384]` cosine + invalidation triggers + `scripts/backup_database.py` | 384d hardcoded in `schema.sql` & `embeddings.py`; `developer_profiles` has global `UNIQUE(github_username)` with no `owner_session_id` |
+| **Embeddings & Search** | Local CPU `all-MiniLM-L6-v2` (256-token truncation); keyword, semantic, and RRF (`k=60`) hybrid search | AI diagnostic pools scored `hybrid` 0.352 dev / 0.343 held-out (below `random` 0.455 / 0.449) |
+| **Profiles & Ranking** | Manual + GitHub profile extraction (`save_profile` global UPSERT on `github_username`), 5-signal heuristic reranker (`recommend.py`), admin-title filter | `profile_summary` prose enters FTS5 `OR` retrieval; Jaccard denominator includes all labels; `difficulty` checks `'good first issue'` only; no repo diversity cap; `personalized` (0.628 dev) trailed `label_only` (0.645 dev) |
+| **API & Web UI** | FastAPI (`search`, `profiles`, `recommend`, `health`, single-turn `agent/chat`); packaged Jinja2/JS UI passed 4 Edge scenarios + real GitHub profile in rebuilt container | Minimal UI lacks filters, score-component bars, loading feedback, pagination; `agent/chat` forbids `thread_id` (`memory_enabled=false`); sequential `profile_id` enumeration |
+| **Optional Agent** | LangGraph bounded loop (max 5 tool calls, `recursion_limit=15`, 30s timeout), 4 read-only tools (`search_issues`, `analyze_difficulty`, `explain_match`, `check_issue_status`), URL citation check, Nebius CLI/HTTP passed | `explain_match` does not verify caller ownership of `profile_id`; Gemini live calls failed (`agent_execution_failed`, undiagnosed); no repo context tool; no multi-turn memory; no atomic spend ledger |
+| **Packaging & Access** | Non-root CPU Docker (`python:3.11-slim-bookworm`), rebuilt image (`bccb7b9b`) passed 2 GiB workload (~562 MiB peak, warm search p95 0.517s) & restart persistence; `RESTRICTED_DEMO` Basic auth (`>=32` chars, forces agent off) | Rebuilt image NOT retested at 512 MiB; no per-session isolation or per-IP rate limits; no cloud deployment |
+
+---
+
+### 13.2 Epistemic Grounding & Release Tiers
+
+1. **Verified Repository Facts:** Summarized in `13.1` and detailed in `planning/continuation/FINDINGS.md §1`. Note on `data/evaluation-v1/AI-EVALUATION-REPORT.md`: both the dev and held-out AI-assisted diagnostic reports have **already been inspected**; they remain historical diagnostics and cannot be claimed as newly sealed final validation.
+2. **Verified External Facts & Unresolved Claims (Accessed `2026-11-28` via `search_web` summaries only; full-page browsing and console checks unavailable):**
+   - **Nebius Token Factory (`https://docs.tokenfactory.nebius.com`, `https://api.tokenfactory.nebius.com/v1/models?verbose=true`):** OpenAI-compatible inference supporting function calling on select models (`Qwen/Qwen3-235B-A22B`, `openai/gpt-oss-20b`, `deepseek-ai/DeepSeek-R1-0528`, `meta-llama/Llama-3.3-70B-Instruct`). Billing docs state onboarding requires a bank card, debits usage in real time, and **automatically charges the card when balance reaches zero or a billing threshold**. **UNRESOLVED:** Whether Nebius Cloud's alert-only `Billing -> Budgets` applies identically to Token Factory or if any hard cutoff exists in the user's Token Factory console, plus current remaining balance/expiry.
+   - **Google Gemini API (`https://ai.google.dev/gemini-api/docs/models`, `.../gemini-3.8-flash`, `.../gemini-3.6-flash`, `.../function-calling`, `.../structured-output`, `.../billing`, `.../pricing`):** Active Flash IDs include `gemini-3.8-flash` ($0.75/1M in, $3.75/1M out intro through `2026-12-31`), `gemini-3.6-flash`, and `gemini-3.5-flash-lite`, supporting function calling and structured outputs, with a no-card rate-limited Free Tier. **UNRESOLVED (Reported `$10/mo` Free Credits):** Exact offer/program name (e.g., paid Google AI Pro vs other), currency, eligible APIs/models, renewal/expiry terms, and exact Prepay vs Postpay overage-charging behavior on the user's specific billing account cannot be verified without account/page inspection.
+   - **Render (`https://render.com/pricing`, `https://render.com/docs/free`, `https://render.com/docs/disks`):** Free web tier (`$0`, 512 MB RAM, sleeps after 15 min) **does NOT support persistent disks**. Starter (`$7/mo`, 512 MB RAM, 0.5 CPU) and Standard (`$25/mo`, 2 GB RAM, 1 CPU) support Persistent Disks (`$0.25/GB/mo`, single-instance limit). **UNRESOLVED:** Remaining balance, expiry, and SKU eligibility of user's `~$50` promo credit.
+   - **LangSmith (`https://langchain.com/pricing`):** Developer Free (`$0`, 1 seat, 5,000 base traces/mo, 14d retention) vs Plus (`$39/seat/mo` + LSU). Exact account tier/expiry: **UNRESOLVED**.
+   - **Toloka (`https://toloka.ai`) & Tandem:** Toloka uses prepaid self-service/expert workflows with fund holds; user tier/coding-filter availability is **UNRESOLVED**. Tandem identity/utility is **UNRESOLVED** (excluded).
+   - **Lightweight CPU Embeddings (`https://huggingface.co`, `https://github.com/qdrant/fastembed`):** `BAAI/bge-small-en-v1.5` and `Snowflake/snowflake-arctic-embed-s` run 384d / 512 tokens in FastEmbed INT8 ONNX. Container memory remains a **hypothesis to measure**, not a guarantee.
+
+**Three Distinct Release Boundaries (Must Not Be Conflated):**
+- **Tier 1 — Useful Local Release (`V2-01`–`V2-10`, `V2-12`, `V2-13`):** Reproducible ablation + fresh final-sample evaluation, `>=2,500` issues across `>=15` repos, server-enforced session ownership + atomic spend controls verified offline, multi-turn memory & safe `get_repo_context` tested, optional agent verified locally.
+- **Tier 2 — Hosted Restricted Demo (Local Release + `V2-11`):** Live Render HTTPS service + `/data` disk, `RESTRICTED_DEMO=true` (`>=32`-char password), `AGENT_ENABLED=false` (or strict app + verified provider safety), verified restart persistence & measured host RAM. *(A recorded local Docker demo does NOT verify cloud deployment.)*
+- **Tier 3 — Unrestricted Public Release (Deferred / Gated):** Requires hosted verification of `cm_session` isolation, per-IP rate limiting, verified provider + app spending hard stops (or `AGENT_ENABLED=false`), prompt-injection/XSS audit, privacy notice, and sustained target-host load/RAM verification.
+
+---
+
+### 13.3 Testable Hypotheses & Practical Evaluation Design
+
+1. **Ablated Hypotheses (Causal Effects NOT Yet Proven):**
+   - `H1` *(FTS Query Cleanup)*: Querying FTS5 with extracted skill/topic keywords rather than `profile_summary` prose improves `hybrid` candidate relevance.
+   - `H2` *(Overlap Scoring Normalization)*: Skill-focused overlap (ignoring non-skill triage labels, **without** penalizing legitimate documentation, testing, CI, or cross-language issues where repo primary language differs) improves ranking accuracy.
+   - `H3` *(Repo Diversity)*: Soft-capping repeated repos in top-10 improves recommendation diversity/utility.
+   - `H4` *(Difficulty Honesty Guardrail)*: Retain `difficulty = "unknown"` when reliable labels are missing; **do not** infer difficulty from issue body length, comment count, or `"help wanted"`.
+   - `H5` *(Runtime vs. Model Isolation)*: Measure ONNX vs PyTorch parity on the **same** `all-MiniLM-L6-v2` weights separately from testing a different model (`bge-small-en-v1.5`), and measure 512 MiB RAM directly.
+2. **Practical, Manageable Evaluation Protocol (Fixing 150-Pair Burnout & Contamination):**
+   - **Step A — Compact Dev Batch (`V2-01`, 30–40 pairs, ~45–60 min):** Fresh dev sample across 3 profiles (`10–12` candidates each) with inline preview ergonomics in `eval.label`. Avoids repeating 150-pair exhaustion.
+   - **Step B — Single-Change Ablations (`V2-02`):** Measure `baseline` vs `+H1` vs `+H1+H2` vs `+H1+H2+H3` independently on the dev batch; freeze configuration at Day 3 regardless of outcome.
+   - **Step C — Fresh Post-Freeze Final Sample (`V2-03`, 40–60 pairs):** Drawn *after* configuration freeze with zero tuning. Explicitly separate **Fixed-Pool Reranking Evaluation** (comparing rerankers on identical pools) from **Expanded-Corpus Candidate Retrieval Evaluation** (pooling top-K from each active retriever on the expanded index and reporting in-pool precision/nDCG and top-10 pool coverage, never false full-index Recall@K). Log sampling provenance, optional peer/Toloka cross-checks (only if verified), rater disagreement rules, and honest limitations when simpler baselines (`label_only` / `semantic`) win or single-rater provenance applies.
+
+---
+
+### 13.4 Security, Ownership & Realistic Spend Control Specifications
+
+1. **Minimal Proportional Session & Ownership Architecture (`V2-06` — MUST Precede Multi-Turn Memory):**
+   - **Signed Cookie Contract:** `cm_session` HTTP-only HMAC-SHA256 signed cookie containing a random 256-bit `session_id` (`SameSite=Lax`, `Path=/`, `Secure` under HTTPS / `COOKIE_SECURE=true`). Require `SESSION_SECRET` (`>=32` chars) in hosted mode; ephemeral per-process secret allowed on localhost-only dev.
+   - **Lifecycle:** `sessions` SQLite table (`created_at`, `last_seen_at`, `expires_at` — 7d idle / 30d max TTL); `POST /api/v1/session/reset` deletes caller's session cookie, profiles, and threads; lazy/startup pruning of expired sessions.
+   - **Fixing `github_username` UPSERT Collision:** Remove global `UNIQUE(github_username)` on `developer_profiles`. Add `owner_session_id` and scope uniqueness to `(owner_session_id, github_username)` so two sessions submitting the same `github_username` never overwrite or share `manual_skills`, `experience_level`, or `profile_id`! Public GitHub API fetches may optionally use a separate read-only `github_public_cache` (TTL-bounded, zero private fields).
+   - **Server-Enforced Ownership Across ALL Paths:** `POST /api/v1/profiles` binds to caller's session; `GET /api/v1/recommend/{profile_id}` and `POST /api/v1/agent/chat` enforce `owner_session_id == caller_session_id` (else `404`); `AgentTools.explain_match` binds an explicit `authorized_session_id` / `authorized_profile_id` so prompt-injected LLM tool arguments cannot read another session's `profile_id`; `agent_turns` enforces `thread.owner_session_id == caller_session_id`.
+   - **Legacy Profile Migration:** Pre-existing unowned rows (`owner_session_id IS NULL`) return `404` on user routes; demo presets are immutable templates cloned into the caller's session on click.
+2. **Application Provider Spend Controls (`V2-07` — Separate from Provider Hard Stops):**
+   - *Per-run & token bounds:* Max `<=4` model calls and `<=5` tool calls per run; enforce `max_input_tokens` (prompt + bounded rolling history) and `max_tokens=1024` across both Nebius and Gemini.
+   - *Atomic SQLite ledger (`provider_budget_ledger`, `BEGIN IMMEDIATE`):* Before dispatch, reserve worst-case single-run USD estimate (`max_model_calls * (max_input_tokens * in_rate + max_output_tokens * out_rate)`) against `AGENT_DAILY_USD_LIMIT` / `AGENT_TOTAL_USD_LIMIT` + request quota. Reconcile exact token usage on completion; retain **conservative worst-case/fallback charge** on missing usage, timeouts, or errors; persists across restarts; **fails closed (`429`/`503`)** when allowance is exhausted or rates are unconfigured.
+   - *Explicit limitation:* App controls cannot govern external tools sharing the same API key, and cannot guarantee zero card charges without verified provider-side hard caps.
+   - *Sanitized diagnostics:* Never log SDK payloads, raw profiles, cookies, keys, or issue bodies by default.
+3. **Embedding Change Safety (`V2-05` — Non-Blocking Conditional Gate):**
+   - Separate runtime parity (`all-MiniLM-L6-v2` PyTorch vs ONNX, `cosine >= 0.999`) from model swaps (`bge-small-en-v1.5`).
+   - Require `model_name` + `revision` + `runtime` + `dimensions` tracking (same `384d` != compatible space), pre-reindex SQLite backup (`scripts/backup_database.py`), transactional rebuild of **both `issue_vectors` and `profile_vectors`**, and fresh eval snapshot versioning.
+   - Clarify runtime requirement: precomputed `issue_vectors` cannot execute semantic search on new query text without a compatible runtime query encoder; absent an encoder, fallback is strictly labeled `keyword` (`FTS5`).
+4. **Untrusted Input Boundary for `get_repo_context` (`V2-09`):**
+   - GitHub issues, `README`, and `CONTRIBUTING.md` are **untrusted input**. Strictly validate `owner/name` and repo-relative paths (reject `..` and arbitrary URLs), cap fetches (`<=4 KB`, 15m TTL), wrap external text in explicit `<untrusted_github_content>` delimiters with prompt-injection resistance instructions, verify cited `github.com` URLs against tool output, and HTML-escape rendered text.
+
+---
+
+### 13.5 12–15 Working-Day Continuation Roadmap (~5 Focused Hours/Day)
+
+| Day | Task ID | Work Scope & Acceptance Summary | Type | Est. Hours |
+|---|---|---|---|---|
+| 1 | `V2-01` | Fresh 30–40 pair human dev batch + inline `eval.label` ergonomics + baseline `dev-report.json` | Committed | 5h |
+| 2 | `V2-02` | Single-change ablations (`H1` query cleanup, `H2` overlap normalization + cross-language safety) | Committed | 5h |
+| 3 | `V2-02` | `H3` repo diversity ablation, `H4` difficulty honesty guardrails, freeze ranking configuration | Committed | 4–5h |
+| 4 | `V2-03` | Fresh 40–60 pair post-freeze final pool eval + optional `V2-03b` peer/Toloka cross-check (if verified) | Committed / Opt | 5h |
+| 5 | `V2-04` | Expand corpus to 15–20 repos (`>=2,500` issues), incremental `--since` CLI sync, actionability fields + expanded retrieval eval | Committed | 5h |
+| 6 | `V2-05` | Optional ONNX parity vs model gate + 512 MiB check (non-blocking; default keep current MiniLM PyTorch runtime) | Conditional | 5h |
+| 7 | **BUFFER** | **Genuine Contingency Capacity** (absorbs Phase 1–2 overflow; zero required tasks) | **Buffer** | **5h** |
+| 8 | `V2-06` | `cm_session` HMAC cookies, `owner_session_id` isolation (fixing `github_username` UPSERT collision), `AgentTools` auth, legacy migration, per-IP rate limits | Committed | 5h |
+| 9 | `V2-07` | Atomic SQLite pre-dispatch spend ledger, token/turn bounds, sanitized diagnostics, optional LangSmith tags, `<=2h` Gemini diagnosis (non-blocker) | Committed | 5h |
+| 10 | `V2-08`, `V2-09` | Session-scoped 6-turn `agent_turns` memory (built on `V2-06`) + untrusted-safe `get_repo_context` tool | Committed | 5h |
+| 11 | `V2-10` | UI filters (`language`, `max_age_days`, `unassigned_only`, `good_first_issue_only`), `score_components` bars, cloned presets, multi-turn UI, data-flow notice | Committed | 5h |
+| 12 | `V2-11` | Measure 512 MiB & 2 GiB v2 Docker memory + deploy Hosted Restricted Demo on Render (Starter `$7/mo` + `$0.25/GB` disk if 512 MiB fits, else Standard/fallback) | Committed | 5h |
+| 13 | `V2-12` | **Scheduled Required Integration & Testing:** full Win/Linux Python 3.11/3.12 CI, Edge desktop/mobile smoke, 1 live-provider UI check, hosted HTTPS verification | Committed | 5h |
+| 14 | `V2-13` | **Scheduled Required Docs & Demo:** `docs/evaluation-report.md` (pool vs retrieval, diagnostics vs post-freeze), docs/README reconciliation, demo capture | Committed | 5h |
+| 15 | **BUFFER** | **Genuine Contingency Capacity** (unassigned integration/polish/release slack; 10h total unassigned contingency) | **Buffer** | **5h** |
+
+---
+
+### 13.6 Bounded Parallel Agent Tasks
+
+- **`A1` (`scripts/benchmark_embeddings.py` ONLY, after `V2-01`):** Runtime parity (`all-MiniLM-L6-v2` PyTorch vs ONNX) & memory benchmark script without modifying `contribmatch/` or `Dockerfile`.
+- **`A2` (`contribmatch/middleware.py` + `tests/test_rate_limit.py` ONLY, after `V2-06`/`V2-07`):** Sliding-window per-IP rate limiting + sanitized JSON request logging.
+- **`A3` (`contribmatch/templates/` + `contribmatch/static/` ONLY, after `V2-08`/`V2-09`):** UI filters, visual score bars, data-flow notice, multi-turn `thread_id` state.
+- **`A4` (`planning/continuation/toloka-spec.md` ONLY, optional after `V2-01`):** 5-example gold coding-filter rubric & unit-cost draft (no spend/launch).
+
+---
+
+### 13.7 Resource Plan, Cost Assumptions & Essential User Questions
+
+*(Full verification ledger in `planning/continuation/ROADMAP.md §4` and `FINDINGS.md §2`.)*
+- **Nebius Token Factory:** Verified card onboarding + automated threshold/zero-balance charges (`docs.tokenfactory.nebius.com`); budget hard-stop behavior in Token Factory console **unresolved**; protected in-app via atomic `V2-07` ledger. Fallback: Gemini Free Tier / Ollama / `AGENT_ENABLED=false`.
+- **Google AI Studio & Unverified `$10/mo` Credit:** Time-box Gemini diagnosis `<=2h` on Free Tier (`$0`, no card). Do NOT enable billing until user confirms exact offer, currency, eligible models, expiry, and overage rules. Fallback: Nebius.
+- **Render:** Free tier (`$0`) lacks persistent disks; Starter (`$7/mo`, 512 MB) + 1 GB disk (`$0.25/mo`) = `$7.25/mo`; Standard (`$25/mo`, 2 GB) + disk = `$25.25/mo`. Fallback: useful local Docker release (not claimed as cloud acceptance).
+- **LangSmith / Toloka / Tandem:** Optional/excluded; zero critical-path dependency.
+
+**Essential Questions for the User (Non-Blocking for Local Days 1–7):**
+1. **Google `$10/mo` credit:** What are the exact offer page/terms (program name, currency, eligible Gemini models, expiry, and whether overages auto-charge the linked card vs strict Prepay)?
+2. **Nebius & Render balances/controls:** What are your current Nebius Token Factory balance and console spend-limit options (hard cap vs auto-charge threshold), and your Render credit balance/expiry/SKU eligibility?
+3. **Human labeling availability:** Can you spend ~45–60 min on Day 1 (`30–40` dev pairs) and ~1 hour on Day 4 (`40–60` fresh final pairs)?
+4. **Toloka / Tandem (optional):** Only if you want Toloka considered for `V2-03b`, share your Toloka tier/coding-filter access (and clarify Tandem if applicable); otherwise both remain excluded from the committed path.
+
+### V2-04 execution status — 2026-11-28
+
+Complete for the separately maintained data/corpus-v2.db snapshot: 15 repos,
+3,007 open issues and matching vectors, all sync watermarks; incremental CLI and
+snapshot actionability API fields verified. See planning/CHECKPOINT.md and
+docs/corpus-sync.md. Capped bootstrap coverage and deferred evaluation remain
+explicit. This update does not mark earlier V2-01/V2-02 quality work complete.
+
+### V2-05 execution decision — 2026-11-28
+
+Measured same-model parity passed, but ST ONNX offered no material warm median
+win and had higher observed process memory. Retain current PyTorch per the optional
+fallback; do not integrate this backend or start an ONNX Docker trial now. See
+docs/embedding-benchmarks.md for verified values and limitations. ONNX container
+gates were not run; final production deployment memory checks remain required.
+
+### V2-06 local execution status — 2026-11-28
+
+Implemented session-scoped profile/cache/recommendation/tool access, schema3,
+expiry/reset, safe hosted configuration and bounded process-local IP request
+quotas. Verified107 offline tests, real-schema migration rollback/preservation,
+real expanded-corpus backup migration with unchanged vectors and browser smoke.
+
+### V2-07 local execution update — 2026-11-28
+
+Schema v4 and HTTP agent spending allowance are implemented. SQLite reserves the
+configured worst-case four-model-call cost before provider construction, limits
+daily/lifetime USD and request count, and refunds only complete calls with valid
+token usage. Missing/invalid usage, failures and crashes remain fully charged.
+Model turns are capped at four, tools at five, generation at 1,024 tokens, and
+local message representations at 12,000 UTF-8 bytes before dispatch. The latter
+is not a tokenizer-accurate provider hard stop. Sanitized agent metadata logs are
+in place; LangSmith content tracing and Gemini live diagnosis remain deferred.
+113 offline tests passed; PR/CI state is tracked in planning/CHECKPOINT.md.
+The controls do not cover agent_cli, other key users, different databases or
+provider-side charges. Keep public paid agent disabled until billing and hosting
+gates are verified. See docs/agent-spend-controls.md.
+See docs/sessions.md and planning/CHECKPOINT.md. Hosted verification and persistent
+spending controls are separate remaining gates; multi-turn memory is not started.
+
+
+### V2-08 bounded conversation memory � 2026-11-28
+
+Implemented on feat/agent-conversation-memory, stacked on PR #24 (four CI jobs
+passed). Schema v5 adds session/profile-owned agent_threads and rolling
+agent_turns; FK cascades delete history on session expiry/reset/profile deletion.
+HTTP accepts thread_id, returns memory_enabled=true, rejects unknown/foreign/
+expired/profile-mismatched threads before paid dispatch. Successful exchanges
+only, six messages, 800 UTF-8 bytes/message, seven-day idle TTL; oldest exchanges
+trimmed before the existing context guard. Historical citation provenance is
+bounded and preserved as snapshot evidence. SQLite turn leases prevent concurrent
+workers writing a thread, with stale-worker protection and crash expiry.
+120 offline tests, SQLite hybrid gate, pip check and diff checks pass. No live
+provider request, download, reindex, or corpus migration performed. API continuity
+is ready; browser continuity belongs to V2-10. V2-01/02 human labels, Gemini live
+diagnosis and deployment remain deferred. Next: V2-09 bounded read-only GitHub
+repository context with strict path validation and untrusted content handling.
+
+
+### V2-09 repository context tool � 2026-11-28
+
+Implemented on feat/repository-context-tool, stacked on PR #25 (all four CI jobs
+passed). Fifth read-only tool get_repo_context reads a public default-branch
+root listing or CONTRIBUTING.md at root/.github/docs. Strict repository/path
+allowlist, public metadata check, no redirects/download URLs/submodule target
+fetches; responses streamed under a 256 KiB decompressed cap. Output text <=4 KiB,
+root <=50 entries, 15-minute successful-result cache capped at 100 entries.
+All tool evidence is escaped inside untrusted_github_content delimiters; only
+source html_url fields authorize citations, excluding links embedded in bodies.
+Context URLs are generated from validated repo/ref/path. System prompt explains
+untrusted guidance and snapshot limits. Existing UI text rendering retained.
+130 offline tests pass, plus SQLite gate, pip check and diff check. Anonymous
+live GitHub smoke: astral-sh/ruff root 758 bytes; guide 4096 bytes (truncated).
+The live check caught double decoding of gzip in the new streaming reader; fixed
+and covered by compressed-response and decompressed-byte-limit regressions.
+No paid-provider call, install, download, database migration or reindex required.
+See docs/repository-context.md for boundaries and remaining prompt-injection
+limitations. Next: V2-10 UI filters, score factors, data-flow notice and browser
+thread continuity. Human evaluation and deployment remain user-deferred.
+
+
+### V2-10 discovery UI and conversation continuity � 2026-11-28
+
+Implemented on feat/discovery-ui-filters, stacked on PR #26 (four CI jobs passed).
+Shared language/max_age_days/unassigned_only/good_first_issue_only filters apply
+before keyword/semantic channel candidate limits and recommendation pool cap.
+Filtered vectors use exact cosine over eligible local rows; unfiltered service
+retrieval and heuristic weights are retained. HTTP search uses a fixed 1000-wide
+candidate window and offset paging (up to 1000 fused results); recommendation
+paging covers the existing up-to-50 pool. Responses expose offset/has_more and
+snapshot badges; score weights now come from the ranking service.
+UI includes filter controls, ten-row pages, weighted meters, snapshot labels,
+loading indicator, per-session sample clones, data/privacy notice and reset.
+Browser chat carries thread_id in page memory; new/profile-changed/reloaded or
+expired conversations clear continuity, with fresh credit consent on every send
+and no automatic paid retries. Reset calls the real session deletion endpoint.
+135 offline tests passed, SQLite gate/pip check/diff check passed. Edge desktop/
+mobile baseline (four scenarios), real HTTP partial/fallback fake-provider check,
+and new v2 filter/pagination/meter/loading/clone/privacy/chat/reset scenario all
+passed. Chat-success/expiry browser responses are HTTP stubs; API/graph memory
+has separate fake-model tests. No live-provider success or quality gain claimed.
+Desktop/mobile screenshots inspected; cramped mobile header corrected. Screenshots
+are ignored under data/browser-v2/. No paid request, dependency install, model
+download, database migration or reindex. See docs/discovery-ui.md and browser-smoke.md.
+Next: V2-11 final container memory gates; deployment remains user-deferred to the
+end. V2-01/02 human labeling/quality conclusions remain deferred.
+
+
+### V2-11 offline container memory harness - 2026-11-28
+
+Prepared on feat/v2-container-memory-gate, stacked on PR #27 (all four CI jobs
+passed). V2-11 is NOT complete: image build and 2 GiB/512 MiB measurements are
+user-run long tasks. Deployment remains deferred to the end; no tier selected.
+Added compose.memory.yaml as a separate contribmatch-memory-v2 project with no
+ports/network, one CPU/worker, no extra swap, read-only benchmark scripts and
+separate copied DBs. Production entry point/default agent setting unchanged.
+Benchmark factory imports Gemini/Nebius integrations but injects only a local
+fake chat model; real LangGraph/tool evidence, session ownership, budget ledger
+and follow-up memory are exercised with real cached embeddings. Workload adds
+filtered search/recommendation checks. Benchmark status marker and Docker network
+checks prevent accidental dispatch to a normal paid-provider server.
+Report helper retains image ID, source commit, health/OOM/cgroup evidence and
+writes failures too. PASS requires full offline workload, healthy/living state,
+zero OOM/swap and at least 12.5% headroom; missing evidence is UNVERIFIED.
+141 offline tests, SQLite gate, pip check and diff check pass. Docker Compose
+validated both cap configurations without builds/startups. no-mistakes executable
+remains unavailable; normal checks and PR CI used. No live provider or image build.
+Prepared fresh WAL-safe expanded-corpus copies, each 3685 stored issues:
+data/v2-memory/2g-01/contribmatch.db and data/v2-memory/512m-01/contribmatch.db.
+These destinations exist now; do not repeat backup into them. User commands and
+limits: docs/v2-container-memory.md. Original DBs preserved. User should build
+once, run 2 GiB and send report, then run 512 MiB only after 2 GiB passes. Capture
+logs/diagnostics on failures; never overwrite report files or prune the caches.
+Historical memory results are marked v1 only; V2 verdict pending. Live-provider
+transport/tracing and hosted hardware are outside this offline gate. Human
+labels/quality decisions and deployment remain deferred.
+
+
+## V2-11 measurement and V2-12 integration update - 2026-11-28
+
+PR #28: all four CI checks passed. Reviewed the user-run 2 GiB report at
+`data/v2-memory/2g-01/report.json`: full offline workload PASS, 3007 open/indexed
+issues, peak 948572160 bytes (904.63 MiB), 1143.37 MiB headroom, healthy, no OOM
+and no extra swap. Image/source identity and timings: docs/memory-results.md.
+This is fake-agent/real-embedding local evidence only. 512 MiB remains pending;
+run the existing 512m-01 commands without rebuilding or overwriting reports.
+Deployment remains deferred; no hosting tier chosen.
+
+V2-12 adds Linux Chromium / Windows Edge browser CI on Python 3.12, alongside
+the existing four-job unit/API matrix. The three browser modes consistently
+accept --channel; default is bundled Chromium. All baseline desktop/mobile,
+real API fake-provider fallback, and V2 controls/chat lifecycle checks passed
+locally in Edge. CI uploads synthetic screenshots for seven days. No production
+data, real model download or provider credentials are used in these jobs.
+Human labels/ablations/final quality, live-provider UI success, hosted HTTPS,
+512 MiB capacity and final release reconciliation remain open. No quality gain
+or complete V2-11/V2-12 claim. no-mistakes executable unavailable; regular
+checks and PR CI provide validation.
+
+Validation: 141 offline tests passed; SQLite gate, pip check and git diff check
+passed. Local Edge passed all three browser modes. Remote CI follows in PR.
+
+
+## V2-11 measured capacity and V2-13 release evidence - 2026-11-28
+
+PR #29 all six checks PASS (four foundation, Linux Chromium, Windows Edge).
+Reviewed 512m-01 report: full workload completed, healthy, zero OOM/swap, but
+headroom gate FAIL. Peak 536879104 bytes (512.008 MiB), memory.events max=12627;
+no 512 MiB capacity approval. Same tested image as the 2 GiB passing run.
+Keep current PyTorch runtime; 2 GiB is the passing local reference, not a hosted
+capacity guarantee or paid tier selection. No new benchmark/build is needed now.
+
+V2-13 documentation reconciles stale README implementation/ownership/sync/live
+provider/memory statements, current release checklist, historical audit notice,
+measured memory table and deployment caveats. docs/evaluation-report.md records
+36 fresh dev pairs, 0 rated, and distinguishes fixed-pool reranking from future
+expanded retrieval evaluation. Human labels/ablations/final sample remain deferred;
+no metrics or independent quality gain fabricated. Hosted verification and final
+demo remain open. Current V2 live-provider browser success also remains pending.
+
+Local Playwright Chromium is optional when every smoke mode uses --channel
+msedge. Cleanup command documented, not run automatically: playwright uninstall
+for .venv-browser (no --all); Edge and CI browsers are unaffected. This may remove
+other downloaded Playwright browser assets used by that installation too.
+No runtime change, LLM request, deployment, model download or DB/label edits.
+
+
+## V2-01 human evaluation resumed with batch labeling - 2026-11-29
+
+User requested all questions first and all ratings entered at the end, with
+optional AI assistance and their own final decisions. Added opt-in eval.label
+--batch: full frozen unrated questions, exact-length 0-3/s list, review mapping,
+yes confirmation, edit/cancel, preservation of prior ratings/other splits,
+pre-save unique backup and changed-file detection. Existing sequential mode
+remains. --assisted records human_ai_assisted provenance in either mode;
+AI-assisted decisions are not independent human validation. No paid API needed.
+Generated ignored data/evaluation-v2-dev/questions-dev.txt with all 36 currently
+unrated questions; actual judgments file byte-for-byte unchanged. Numbering on
+resume covers only remaining unlabeled questions; do not reuse stale numbering.
+Human labeling is now resumed at user request, not completed. Quality ablations,
+final sample and deployment still open. Nebius live-browser success remains
+pending; earlier submitted JSON was search and ledger had zero requests.
+
+Validation: 146 offline tests passed, including batch confirmation/cancel/invalid
+input/skip/resume/backup/provenance/concurrent-change checks. CLI help, pip check
+and diff checks passed. no-mistakes executable unavailable; standard PR CI used.
+
+
+## Batch input correction and requested rating reset - 2026-11-29
+
+User reported repeated prompting after 26 responses. Inspection found 36 dev
+pairs and zero saved ratings. Earlier batch mode rejected individual input lines
+because every line had to contain all ratings. Fixed collection across lines
+(one rating per line or pasted space/comma groups), collected/total progress,
+rejection of excessive/invalid lines without losing the draft, and automatic
+transition to mapping confirmation at the exact total. yes saves/exits; q
+cancels the unsaved draft. No arbitrary 26-question cutoff introduced.
+Preserved an ignored pre-reset backup in the dev bundle. No saved ratings needed
+clearing; all 36 remain unlabeled. Original corpus and historical v1 labels
+untouched. Old labeler processes must be interrupted/restarted by the user.
+
+Validation: 148 offline tests passed, including 36-entry multiline completion
+and invalid/excess-line recovery regressions. No actual evaluation labels saved.
+
+
+## V2-01 labels verified and V2-02 diagnostic comparison - 2026-11-29
+
+Verified 36/36 dev labels saved (12 per profile), all human_ai_assisted. Generated
+ignored data/evaluation-v2-dev/dev-report.json with the existing reporter. No
+label/provenance edits. Macro nDCG@10: label_only .8255, semantic .7883,
+personalized .7276, hybrid .7098, keyword .7251, random .5600. Personalized does
+not win; these assistant-guided developer judgments are not independent human
+validation. Original frozen corpus has 752 vectors, not the expanded 3007.
+
+Added eval.ablate for read-only frozen-snapshot/in-memory diagnostics using
+stored vectors and frozen timestamps, no downloads/providers/production changes.
+Baseline replay must match the stored ranking. H2 skill coverage, H3 diversity
+(.05 per prior same-repo selection), and H2+H3 produce .6929/.5791/.5617 nDCG;
+do not adopt those tested variants. Current production ranking retained. H1
+clean query changes candidate selection but both old/new top tens have zero
+judged items for every profile; top-50 judgment overlap 1 -> 2 is not a quality
+metric. H1 relevance/cumulative +H1 comparison remains unresolved. No automatic
+promotion to label-only or statistical gain claim from this small assisted set.
+
+Reviewed report: data/evaluation-v2-dev/ablation-report-reviewed.json (aggregate
+provenance, configuration and source hashes). Intermediate ablation-report.json
+preserved. docs/evaluation-report.md contains actual baseline/ablation values and
+limitations; README/checklist reconciled. Next: fresh expanded-corpus pooled
+candidate evaluation preparation. Current eval.prepare rejects >1000 vectors;
+extend the protocol explicitly rather than silently truncating 3007 to fit.
+Final unassisted/independent validation, live-provider browser success and hosted
+deployment remain open. Human dev labeling is now complete with AI assistance.
+
+Validation: full offline suite and five targeted ablation tests passed (153
+current tests, including final report-overwrite regression); pip/diff checks
+passed. Original judgments hash matches the reviewed ablation report.
+
+
+## V2-03 expanded final-pool protocol ready - 2026-11-29
+
+PR #33 all six CI checks verified. Added eval.prepare_expanded for the whole
+expanded index; source preflight: 3685 stored, 3007 open, 3007 compatible vectors.
+Actual preparation remains a user-run model-backed command, NOT run by agent.
+Separate read-only-source SQLite backup; copied snapshot migrations/profiles only.
+Two historical held_out skill profiles, seven predeclared candidate sources,
+union of unseen top3 per source plus fill to20 -> 40-42 fresh pairs. Exact
+skills/URL exclusions cover v1 original, v1 AI, completed v2 dev (even unlabeled
+prior pairs). held_out is a compatibility name, not proof of unseen profiles or
+independent ratings. No existing labels/corpus changed or model reindexed.
+
+Freeze records dev decision hash, weights, implementation/dependency hashes,
+retrieval windows, corpus/source hash, seed, source ranks and query vectors.
+Current production kept; H1 candidate variant experimental. Model revision is
+explicitly unpinned. New report separates fixed-pool metrics from original-top10
+coverage and conditional-unseen P@3; original P@10 stays null unless all10 judged.
+No full-index recall, unjudged-as-zero, or final quality result claimed.
+Progress/failure checkpoints and full frozen handout are generated by preparation.
+Output directories never reused; preserve failed attempts and use fresh paths.
+See docs/expanded-evaluation.md for the long user command and recovery protocol.
+
+Approximate progress: ~90% implementation; ~80-85% validated release. Remaining:
+real final-pool preparation/judging/report (AI provenance explicit), H1 quality
+assessment without final tuning, controlled V2 live-provider browser success,
+hosted billing/HTTPS/storage/restart checks (deployment deferred to end), final
+demo/docs/default-branch reconciliation and optional public-repo history review.
+Percentages are estimates, not measured task-completion metrics.
+
+Validation: 158 offline tests passed, including >1000-vector handling, source
+preservation, exact pair exclusions, deterministic repeat sampling, failure
+checkpoints, incomplete-label rejection and unknown-original-precision reporting.
+CLI help, pip check and diff checks passed. No real final pool prepared yet.
+
+
+## Final assisted evaluation and controlled-test evidence reviewed - 2026-11-29
+
+All 40 final labels saved, each human_ai_assisted; saved final-report.json equals
+fresh calculation exactly. Prior exclusions/snapshot/ranking checks were verified
+and implementation hashes still match. Final macro fixed-pool nDCG: personalized
+.7197, hybrid .7046, semantic .6792, keyword .5938, label_only .5174, random .5292.
+Original top10 coverage .3-.7; all original P@10 null, unjudged not zero.
+Conditional unseen P@3 is reported separately. Dev and final scores are not a
+before/after gain (different profiles/corpus/pooling). No production tuning or
+independent expert-validation claim. docs/evaluation-report.md now includes both.
+
+Dedicated live test ledger has one reconciled Nebius request, UTC timestamp
+2026-11-28T16:25:55.859936+00:00; 1927 input/114 output tokens; app accounting
+$0.000227 vs $0.006029 reserved. Two successful history messages. Backend success
+verified, browser rendering/provider invoice not independently verified. No new
+paid call. Keep the consumed one-request quota; no ledger resets for retries.
+PR #34 all 6 checks verified; docs/checklist updated. No runtime/label changes.
+
+User policy: ask for explicit per-task approval before native Computer Use or
+local browser automation. User reports Computer Use disabled. Continue terminal,
+file and offline checks within authorized scope; do not invoke a local validation
+pipeline that could take over the desktop. GitHub CI browser jobs run on remote
+runners, not this PC. Remaining: direct live-browser response evidence (prefer
+existing response over another paid run), hosted billing/HTTPS/storage/restart
+verification at end, final demo/default-branch and optional publication review.

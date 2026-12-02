@@ -1,0 +1,20 @@
+# Isolated benchmark only. Never use this fake-agent entry point for deployment.
+services:
+  app:
+    image: contribmatch:v2-memory
+    build: .
+    command: ["python", "-m", "uvicorn", "container_benchmark_app:create_benchmark_app", "--app-dir", "/bench", "--factory", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"]
+    network_mode: none
+    environment:
+      DATABASE_PATH: /data/contribmatch.db
+      AGENT_ENABLED: "false"
+      LANGSMITH_TRACING: "false"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - ./data/v2-memory/${CONTRIBMATCH_MEMORY_RUN:-2g-01}:/data
+      - ./scripts:/bench:ro
+    mem_limit: ${CONTRIBMATCH_MEMORY:-2g}
+    memswap_limit: ${CONTRIBMATCH_MEMORY:-2g}
+    cpus: 1.0
+    init: true

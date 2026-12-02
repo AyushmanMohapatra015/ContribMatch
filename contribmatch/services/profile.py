@@ -19,7 +19,8 @@ async def github_signals(client, username):
             'topics': sorted({topic for repo in owned for topic in repo.get('topics', [])})}
 
 
-def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_level='intermediate'):
+def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_level='intermediate',
+                 owner_session_id=None):
     signals = signals or {'github_username': None, 'display_name': None, 'languages': {}, 'topics': []}
     summary = (f"{experience_level} developer. Public repository languages: "
                + ', '.join(signals['languages']) + '. Topics: ' + ', '.join(signals['topics'])
@@ -27,14 +28,16 @@ def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_le
     vector = sqlite_vec.serialize_float32(normalize(encoder.encode([summary])[0]))
     now = datetime.now(timezone.utc).isoformat()
     with db:
-        row = db.execute('''INSERT INTO developer_profiles
-          (github_username,display_name,languages,topics,experience_level,manual_skills,profile_summary,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(github_username) DO UPDATE SET
+        target = ('(owner_session_id,github_username)' if owner_session_id is not None else
+                  '(github_username) WHERE owner_session_id IS NULL')
+        row = db.execute(f'''INSERT INTO developer_profiles
+          (github_username,display_name,languages,topics,experience_level,manual_skills,profile_summary,created_at,updated_at,owner_session_id)
+          VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT{target} DO UPDATE SET
           display_name=excluded.display_name,languages=excluded.languages,topics=excluded.topics,
           experience_level=excluded.experience_level,manual_skills=excluded.manual_skills,
           profile_summary=excluded.profile_summary,updated_at=excluded.updated_at RETURNING id''',
           (signals['github_username'], signals['display_name'], json.dumps(signals['languages']),
-           json.dumps(signals['topics']), experience_level, manual_skills, summary, now, now)).fetchone()
+           json.dumps(signals['topics']), experience_level, manual_skills, summary, now, now,owner_session_id)).fetchone()
         profile_id = row[0]
         db.execute('DELETE FROM profile_vectors WHERE rowid=?', (profile_id,))
         db.execute('INSERT INTO profile_vectors(rowid,embedding) VALUES(?,?)', (profile_id, vector))
@@ -45,8 +48,11 @@ def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_le
     return get_profile(db, profile_id)
 
 
-def get_profile(db, profile_id):
-    row = db.execute('SELECT * FROM developer_profiles WHERE id=?', (profile_id,)).fetchone()
+def get_profile(db, profile_id, *, owner_session_id=None):
+    # Unscoped calls are trusted local CLI/evaluation operations, never HTTP access.
+    row = db.execute('SELECT * FROM developer_profiles WHERE id=?'
+                     + (' AND owner_session_id=?' if owner_session_id is not None else ''),
+                     (profile_id,owner_session_id) if owner_session_id is not None else (profile_id,)).fetchone()
     if row is None:
         raise LookupError('Profile not found')
     result = dict(row)

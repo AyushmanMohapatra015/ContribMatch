@@ -1,3 +1,18 @@
+CREATE TABLE provider_budget_ledger (
+    id TEXT PRIMARY KEY,
+    budget_day TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    reserved_micro_usd INTEGER NOT NULL CHECK(reserved_micro_usd > 0),
+    charged_micro_usd INTEGER NOT NULL CHECK(charged_micro_usd >= 0 AND charged_micro_usd <= reserved_micro_usd),
+    status TEXT NOT NULL CHECK(status IN ('reserved','reconciled','conservative')),
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_provider_budget_day ON provider_budget_ledger(budget_day);
+
 CREATE TABLE repositories (
     id INTEGER PRIMARY KEY,
     github_id INTEGER UNIQUE NOT NULL,
@@ -83,9 +98,19 @@ WHEN new.title IS NOT old.title OR new.body IS NOT old.body OR new.labels IS NOT
 END;
 
 -- Developer profiles
+CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    created_at REAL NOT NULL,
+    last_seen_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    absolute_expires_at REAL NOT NULL
+);
+CREATE INDEX idx_sessions_expiry ON sessions(expires_at);
+
 CREATE TABLE developer_profiles (
     id INTEGER PRIMARY KEY,
-    github_username TEXT UNIQUE,      -- NULL if manual entry
+    github_username TEXT COLLATE NOCASE, -- NULL if manual entry
+    owner_session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
     display_name TEXT,
     languages TEXT,                    -- JSON: {"Python": 0.8, "TypeScript": 0.3, ...}
     topics TEXT,                       -- JSON array of interest topics
@@ -93,8 +118,11 @@ CREATE TABLE developer_profiles (
     manual_skills TEXT,                -- free-text skills if no GitHub profile
     profile_summary TEXT,              -- generated summary for embedding
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    UNIQUE(owner_session_id, github_username)
 );
+CREATE UNIQUE INDEX idx_legacy_profile_username ON developer_profiles(github_username) WHERE owner_session_id IS NULL;
+CREATE INDEX idx_profile_owner ON developer_profiles(owner_session_id);
 
 CREATE TABLE profile_embeddings (
     profile_id INTEGER PRIMARY KEY REFERENCES developer_profiles(id),
@@ -138,7 +166,9 @@ CREATE INDEX idx_issues_updated ON issues(updated_at);
 CREATE INDEX idx_issues_github_id ON issues(github_id);
 CREATE INDEX idx_recommendations_profile ON recommendations(profile_id);
 CREATE INDEX idx_eval_labels_profile ON eval_labels(profile_id);
-CREATE TRIGGER profiles_ad AFTER DELETE ON developer_profiles BEGIN
+CREATE TRIGGER profiles_ad BEFORE DELETE ON developer_profiles BEGIN
+ DELETE FROM recommendations WHERE profile_id=old.id;
+ DELETE FROM eval_labels WHERE profile_id=old.id;
  DELETE FROM profile_vectors WHERE rowid=old.id;
  DELETE FROM profile_embeddings WHERE profile_id=old.id;
 END;
@@ -157,3 +187,22 @@ WHEN new.language IS NOT old.language OR new.topics IS NOT old.topics
  DELETE FROM issue_vectors WHERE rowid IN (SELECT id FROM issues WHERE repo_id=old.id);
  DELETE FROM issue_embeddings WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=old.id);
 END;
+
+CREATE TABLE agent_threads (
+    id TEXT PRIMARY KEY,
+    owner_session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    profile_id INTEGER REFERENCES developer_profiles(id) ON DELETE CASCADE,
+    updated_at REAL NOT NULL,
+    lease_until REAL NOT NULL DEFAULT 0,
+    lease_token TEXT
+);
+CREATE INDEX idx_agent_threads_expiry ON agent_threads(updated_at);
+CREATE TABLE agent_turns (
+    id INTEGER PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES agent_threads(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    content TEXT NOT NULL CHECK(length(content)<=800),
+    citations TEXT NOT NULL DEFAULT '[]',
+    created_at REAL NOT NULL
+);
+CREATE INDEX idx_agent_turns_thread ON agent_turns(thread_id,id);

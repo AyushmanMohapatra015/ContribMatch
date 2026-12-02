@@ -1,5 +1,56 @@
 # T15 recommendation evaluation
 
+## V2-01 compact development batch
+
+The v1 AI-assisted development and held-out reports have already been inspected.
+Preserve them as historical diagnostics; neither is sealed final validation.
+V2 starts with **36 unjudged pairs** (three synthetic intermediate profiles,
+12 candidates each). The same corpus and profiles are reused, excluding every
+previously sampled skill-description/GitHub-URL pair, including unlabeled ones.
+This is a fresh **development** batch, not fresh repositories, an independent
+test set, or a representative random sample of open-source issues.
+
+Preparation records the seed, model, timestamp, serialized source snapshot hash
+(before evaluation profiles are added), exclusion-file hashes, candidate source
+ranks and the first channel/rank selecting each candidate. Round-robin pooling
+has deterministic source ordering, not uniform inclusion probabilities. It favors
+the next eligible results after exclusions, so don't compare its metrics directly
+with v1 or infer population gains. Scores/rankings are hidden by the labeling UI.
+The snapshot and stored baseline rankings remain fixed for later comparisons.
+
+```powershell
+# Preparation already completed in the developer workspace. Do not rerun into
+# the same output directory. These commands reproduce it in a NEW directory:
+.\.venv\Scripts\python.exe -m contribmatch.eval.prepare --source data/contribmatch.db --output data/evaluation-v2-dev --dev-only --pool-size 12 --seed 20261128 --exclude data/evaluation-v1/judgments.json --exclude data/evaluation-v1/judgments.ai.json
+
+# Start here if the batch already exists; q pauses and rerunning resumes:
+.\.venv\Scripts\python.exe -m contribmatch.eval.label --data data/evaluation-v2-dev/judgments.json --split dev --rater-id author
+
+# Only after all 36 ratings; missing ratings are never treated as zero:
+.\.venv\Scripts\python.exe -m contribmatch.eval.run --data data/evaluation-v2-dev/judgments.json --split dev --output data/evaluation-v2-dev/dev-report.json
+```
+
+Label controls: **0–3** rate/save, **f** shows the full frozen issue text without
+a network request, **s** skips without inventing a rating, **u** removes the most
+recent rating made in this session and revisits it, **?** repeats the rubric,
+**q** pauses. EOF/Ctrl+C also preserves accepted ratings. Progress shows completed
+ratings; skipped items return on the next run. Previews prefer substantive
+Summary/Description/Reproduction sections over submission checklists; use `f`
+when details are insufficient. `--preview-chars 1500` increases excerpt length.
+Undo is available while the prompt is active, not after the process completes.
+Each accepted rating stores self-reported human source, rater ID and UTC time;
+reports count provenance and leave legacy/unattributed labels explicit. The CLI
+does not authenticate a rater or establish independence. Use a pseudonymous ID.
+
+Take breaks; don't choose the same value to get through the batch. For unfamiliar
+issues, expand the text, skip, or ask for rubric clarification. No labels or
+quality metrics are manufactured by preparation. Back up judgments.json before
+manual edits and do not run multiple labelers against the same file concurrently.
+Small pools support exploratory reranking comparisons; candidate retrieval needs
+a separate pooled evaluation with coverage limitations. Draw final independent
+samples only after model/corpus/ranking choices are frozen. No new dependencies,
+model downloads, GitHub requests, or LLM calls are required for this step.
+
 ## Scope and safeguards
 
 Freeze the current index and five synthetic skill profiles into a separate SQLite
@@ -63,3 +114,62 @@ titles or exclude an unusually actionable checklist; review human labels before
 expanding it. It is an explicit product rule, not a demonstrated quality gain.
 
 Human labeling and quality measurements are PENDING. No nDCG improvement is claimed.
+
+
+## Review all questions, then enter ratings together
+
+The optional batch mode prints every currently unrated question in the selected
+split, with its full frozen body, profile, title and URL. Methods, ranks and
+scores stay hidden. It accepts space- or comma-separated ratings across one or more input lines,
+including one rating per line. It shows collected/total progress after each
+accepted line, then prints a question-to-rating mapping for confirmation once
+the required total is reached.
+Only `yes` saves; `edit` starts a fresh draft list, and other confirmation input cancels.
+Use 0-3 for a rating or `s` for an uncertain question to revisit later. The exact
+number of entries is required across all accepted lines. Invalid or excessive
+lines are rejected without discarding entries already collected. No file is
+changed before confirmation. `q`/Ctrl+C before
+confirmation leaves the original ratings unchanged. A unique pre-batch JSON
+backup is written before the existing atomic save. Existing ratings and other
+splits remain untouched. Run only one labeler per bundle; an observed file change
+while reviewing aborts saving rather than overwriting it.
+
+For AI-assisted relevance interpretation or suggested ratings:
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.label --data data/evaluation-v2-dev/judgments.json --split dev --rater-id author --batch --assisted
+```
+
+If judgments are made without AI assistance, omit `--assisted`. This flag is also
+available in the original one-at-a-time mode. Assistance records
+`judgment.source=human_ai_assisted`; the report includes this source count rather
+than conflating it with human-only ratings. Human confirmation does not make an
+AI-assisted label independent. Neither mode authenticates rater identity.
+
+The current untouched 36-pair dev batch also has a local handout at
+`data/evaluation-v2-dev/questions-dev.txt`. It contains the same initial numbered
+unrated questions and full bodies, with no retrieval scores. Read it in an editor
+and draft ratings before running batch mode. On every resumed run, compare your
+draft with the printed order: numbering covers only currently unrated questions
+and changes after saving/skipping. Do not apply an old full-batch answer list to
+a shortened resumed batch. Keep the human rubric and original issue evidence as
+the basis for each final decision. After all labels, use the existing report
+command; missing/skipped labels still block metric generation.
+
+
+The current compact dev bundle contains **36**, not 26, questions. If entering
+one rating per line, reaching 26 leaves ten remaining; reaching 36 moves to
+confirmation, and `yes` saves and exits. `q` cancels the entire unsaved draft.
+After a code update, press Ctrl+C in any old labeler process and restart using
+the same command so the new input behavior takes effect. Do not run two labelers.
+
+
+## Fresh expanded-corpus final pool (protocol v3)
+
+Use [expanded evaluation preparation](expanded-evaluation.md) for the separate
+40-42 pair final pool. The old prepare command retains its <=1000-vector guard;
+the new command copies and uses the full 3007-vector source, recording bounded
+production retrieval windows rather than silently truncating the corpus.
+Protocol v3 reporting preserves the ranking freeze, corpus/exclusion provenance,
+fixed-pool precision and separate original/conditional retrieval diagnostics.
+The real pool-generation command remains user-run until its status is reviewed.

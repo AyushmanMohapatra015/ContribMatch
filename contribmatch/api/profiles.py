@@ -1,10 +1,11 @@
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.database import connect
 from contribmatch.models.schemas import ProfileInput, ProfileResponse
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
 from contribmatch.services.profile import github_signals, save_profile, get_profile
+from contribmatch.sessions import session_id
 
 router = APIRouter()
 
@@ -21,9 +22,14 @@ async def create_profile(payload: ProfileInput, request: Request):
             def cached_profile():
                 db = connect(request.app.state.settings.database_path)
                 try:
-                    row = db.execute('SELECT id FROM developer_profiles WHERE github_username=? COLLATE NOCASE',
-                                     (payload.github_username,)).fetchone()
-                    return get_profile(db,row[0]) if row else None
+                    row = db.execute('SELECT id FROM developer_profiles WHERE github_username=? COLLATE NOCASE AND owner_session_id=?',
+                                     (payload.github_username,session_id(request))).fetchone()
+                    if row is None:
+                        return None
+                    try:
+                        return get_profile(db,row[0],owner_session_id=session_id(request))
+                    except LookupError:
+                        return None  # Session may have been reset during the fetch.
                 finally:
                     db.close()
             cached = await run_in_threadpool(cached_profile)
@@ -48,7 +54,8 @@ async def create_profile(payload: ProfileInput, request: Request):
                 try:
                     result = save_profile(db, request.app.state.encoder, signals=signals,
                                         manual_skills=payload.manual_skills,
-                                        experience_level=payload.experience_level)
+                                        experience_level=payload.experience_level,
+                                        owner_session_id=session_id(request))
                     result['warnings'] = warnings
                     return result
                 except (OSError, RuntimeError, ValueError):
@@ -57,3 +64,9 @@ async def create_profile(payload: ProfileInput, request: Request):
             db.close()
 
     return await run_in_threadpool(store)
+
+
+@router.post('/session/reset',status_code=204)
+async def reset_session(request: Request):
+    await run_in_threadpool(request.app.state.sessions.reset,session_id(request))
+    return Response(status_code=204)

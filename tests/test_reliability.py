@@ -23,7 +23,11 @@ class ReliabilityTests(unittest.TestCase):
         self.path=Path(folder.name)/'test.db'
         self.encoder=Encoder()
         self.client=self.enterContext(TestClient(create_app(Settings(
-            database_path=self.path,agent_enabled=True,_env_file=None),encoder=self.encoder)))
+            database_path=self.path,agent_enabled=True,llm_provider='test',llm_model='fake',
+            agent_input_usd_per_million='1',agent_output_usd_per_million='1',
+            agent_daily_usd_limit='1',agent_total_usd_limit='2',
+            agent_daily_request_limit=10,agent_total_request_limit=20,
+            _env_file=None),encoder=self.encoder)))
 
     def test_empty_vector_index_does_not_load_model(self):
         db=connect(self.path)
@@ -47,12 +51,9 @@ class ReliabilityTests(unittest.TestCase):
                 'github_username':'octocat','manual_skills':'Python'}).status_code,200)
 
     def test_rate_limit_uses_cached_signals_with_warning(self):
-        db=connect(self.path)
-        try:
-            save_profile(db,self.encoder,signals={'github_username':'octocat','display_name':'Octocat',
-                'languages':{'Python':1},'topics':[]})
-        finally:
-            db.close()
+        with patch('contribmatch.api.profiles.github_signals',new=AsyncMock(return_value={
+            'github_username':'octocat','display_name':'Octocat','languages':{'Python':1},'topics':[]})):
+            self.assertEqual(self.client.post('/api/v1/profiles',json={'github_username':'octocat'}).status_code,200)
         with patch('contribmatch.api.profiles.github_signals',new=AsyncMock(side_effect=GitHubRateLimitError(60))):
             result=self.client.post('/api/v1/profiles',json={'github_username':'OCTOCAT'})
             self.assertEqual(result.status_code,200,result.text)
@@ -75,11 +76,7 @@ class ReliabilityTests(unittest.TestCase):
         self.assertNotIn('private credential',result.text)
 
     def test_busy_encoder_does_not_block_agent_fallback(self):
-        db=connect(self.path)
-        try:
-            save_profile(db,self.encoder,manual_skills='Python')
-        finally:
-            db.close()
+        self.assertEqual(self.client.post('/api/v1/profiles',json={'manual_skills':'Python'}).status_code,200)
         self.client.app.state.agent_model_factory=lambda: (_ for _ in ()).throw(ValueError('setup'))
         lock=self.client.app.state.search_lock
         lock.acquire()

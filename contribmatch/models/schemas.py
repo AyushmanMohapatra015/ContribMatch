@@ -15,6 +15,9 @@ class SearchResult(BaseModel):
     html_url: str
     updated_at: str
     indexed_at: str
+    language: str | None = None
+    assignee_count: int = Field(default=0, ge=0)
+    freshness_bucket: Literal['active', 'quiet', 'stale'] = 'stale'
 
 
 class SearchResponse(BaseModel):
@@ -23,6 +26,8 @@ class SearchResponse(BaseModel):
     total_results: int = Field(description='Returned results, not total matching corpus size')
     search_time_ms: float
     index_updated_at: str | None
+    offset: int = 0
+    has_more: bool = False
 
 
 class HealthResponse(BaseModel):
@@ -65,17 +70,26 @@ class RecommendationResult(BaseModel):
     repo: str
     number: int
     title: str
-    match_score: float
+    match_score: float = Field(description='Heuristic ranking score, not a qualification or acceptance probability')
     score_components: dict[str, float]
+    score_weights: dict[str, float] = Field(default_factory=dict)
     difficulty: str
     estimated_effort: str | None
     explanation: str
     html_url: str
     labels: list[str]
     indexed_at: str
+    updated_at: str = Field(description='Issue update timestamp in the stored GitHub snapshot')
+    language: str | None = None
+    freshness_bucket: Literal['active', 'quiet', 'stale'] = Field(
+        description='Issue update age at generation: <=30 days active, <=90 quiet, otherwise stale; not live status')
+    assignee_count: int = Field(ge=0, description='Snapshot assignee count; zero does not prove nobody is working on it')
+    comments_count: int = Field(ge=0, description='Snapshot comment count; not a difficulty or maintainer responsiveness estimate')
 
 
 class RecommendationResponse(BaseModel):
     profile: ProfileResponse
     recommendations: list[RecommendationResult]
     generated_at: str
+    offset: int = 0
+    has_more: bool = False

@@ -15,7 +15,11 @@ class AgentAPITests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         return create_app(Settings(database_path=Path(folder.name)/'test.db',
-                                   agent_enabled=enabled, _env_file=None), model_factory=factory)
+                                   agent_enabled=enabled, llm_provider='test',llm_model='fake',
+                                   agent_input_usd_per_million='1',agent_output_usd_per_million='1',
+                                   agent_daily_usd_limit='1',agent_total_usd_limit='2',
+                                   agent_daily_request_limit=10,agent_total_request_limit=20,
+                                   _env_file=None), model_factory=factory)
 
     def test_disabled_does_not_construct_provider(self):
         factory = Mock(side_effect=AssertionError('must not spend'))
@@ -29,7 +33,7 @@ class AgentAPITests(unittest.TestCase):
             response = client.post('/api/v1/agent/chat',json={'message':'hello'})
             self.assertEqual(response.status_code,503)
             self.assertEqual(response.json()['failure_codes'],['provider_setup_error'])
-            self.assertFalse(response.json()['memory_enabled'])
+            self.assertTrue(response.json()['memory_enabled'])
             self.assertNotIn('private/path',response.text)
 
     def test_input_and_profile_validation_before_provider(self):

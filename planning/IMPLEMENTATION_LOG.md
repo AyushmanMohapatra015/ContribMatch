@@ -275,3 +275,381 @@ Restricted access verified in temporary network-isolated container, removed.
 Extended browser runner checks enabled-agent consent and actual API partial/
 fallback rendering using a failing fake provider. Zero paid calls. Live-provider
 success rendering remains unverified. Deployment remains the final step.
+
+## V2-01 implementation — 2026-11-28
+
+Integrated reviewed continuation planning draft with a compact fresh development
+workflow. Preparation preserves old defaults, supports --dev-only/--pool-size/
+--seed/repeatable --exclude, and records hashes/selection sources. Created local
+36-pair unlabeled bundle from current index with both v1 judgment files excluded.
+Added labeling progress, substantive previews, full frozen text, skip, session
+undo, per-rating provenance and interruption recovery. Reports include provenance
+counts and support direct UTF-8 --output. New behavior tests cover deterministic
+exclusions, unchanged source/prior artifacts, complete ranking coverage, no
+fabricated labels, skip/undo/resume and interruption persistence. 82 tests and
+SQLite verification passed; paid provider/model downloads not used. Human labels
+and quality comparisons remain pending. Planning files are draft evidence,
+not verification of external subscription terms or public-release readiness.
+
+## V2-04 first slice: resumable freshness — 2026-11-28
+
+At user request checkpointed evaluation instead of manufacturing ratings. Added
+persisted ingestion sync state, five-minute overlap, oldest-stored-update fallback
+for prior snapshots, non-PR limit lookahead, all-state deltas and fail-closed
+truncation. Added local corpus status and operational documentation. Store then
+checkpoint ordering allows safe retry after interruption; bootstrap caps explicit.
+Actual GitHub refresh and broader corpus collection delegated as long commands;
+no claims of expanded data, measured ranking gain, or full upstream reconciliation.
+
+## V2-04 expansion configuration — 2026-11-28
+
+Reviewed PR18 CI and verified partial live copied-corpus results. Added opt-in
+15-repo corpus with 10 new choices after official API metadata checks, preserving
+baseline defaults. CLI lists selections offline, validates names before opening
+DB, can require a local token, and reports repos never attempted after failure.
+Tests cover set semantics, malformed/duplicate inputs, parser conflicts,
+non-mutating auth refusal and quota-stop summaries. Long collection/indexing
+commands delegated; no live corpus expansion or quality gain claimed.
+
+## V2-04 actionability completion — 2026-11-28
+
+Verified expanded copied corpus gate at 15 repositories / 3,007 open vectors and
+issues with persisted sync watermarks. Added additive recommendation schema/service
+fields for stored issue update time, elapsed recency bucket, snapshot assignees
+and comment counts; preserved ranking formula and existing score components.
+No effort or difficulty inference added. Ninety offline tests and SQLite gate
+passed, including exact 30/90-day boundaries, future clamp, API serialization,
+assignment/comment refresh and unchanged scoring contract. Recorded coverage
+limits and separation from original corpus/evaluation artifacts in corpus-sync.md.
+No additional install/index/network workload required for the field addition.
+
+## V2-05 benchmark tooling — 2026-11-28
+
+Verified PR20 CI; implemented optional offline same-model CPU backend comparison
+without production integration. Added deterministic read-only input freezing,
+Torch reference weight preservation during export, artifact hashes, worker process
+isolation, .999 minimum cosine checks, warm/cold timing and observed RSS reports.
+Tests validate geometric parity oracle, malformed vectors, reproducible sampled
+input output, source preservation and artifact tamper detection. Prepared local
+57-text workload. Long dependencies/export/real runtime measurement delegated to
+user; no measured performance or memory-tier claim. no-mistakes executable remains
+unavailable; repository offline tests and PR CI are used instead.
+
+## V2-05 runtime decision review — 2026-11-28
+
+Reviewed live benchmark artifacts and recomputed .999 parity gate with exact
+worker/report and manifest/input hash verification. Retain PyTorch: median warm
+batch difference~.21%, observed ONNX peak~40% higher; noisy Torch outliers and
+sequential load timings explicitly qualified. Recorded results and source hashes
+without committing generated text/vector/model artifacts. No ONNX Docker trial,
+production encoder change, new model, reindex or model-quality claim. Optional
+V2-05 fallback exercised; final production Docker memory validation still pending.
+
+## V2-06 session identity and ownership — 2026-11-28
+
+Added schema v3 migration (v1/v2 supported) preserving legacy data/vectors with
+transactional FK validation/rollback, session records, owner-scoped usernames and
+cleanup triggers. Signed cookie lifecycle, same-origin checks, bounded IP limits,
+request-scoped agent tools and owned cached-profile fallback prevent cross-user
+reads/overwrites. Trusted CLI/evaluation remains unscoped; eval migrates copies only.
+Adjusted acceptance tests to retain owner cookie/secret across restarts, rather
+than granting new anonymous clients ownership. New HTTP/real-schema tests cover
+foreign/cache/tool denial, forged cookies, idle/max expiry, reset isolation and
+cleanup, quota capacity, storage errors, hosted cookies and migration preservation.
+107 offline tests, four Edge browser scenarios, fake-provider consent/fallback,
+SQLite and dependency gates passed. Real expanded corpus BACKUP v2->v3 preserved
+counts and vector bytes; original/evaluation databases untouched. No paid calls or
+new dependencies. Docs include operator-hosted flags and request-quota limitations;
+public paid usage is not enabled and spending controls remain V2-07.
+
+## V2-07 persistent provider allowance — 2026-11-28
+
+Added schema v4 ledger, atomic pre-dispatch reservations and conservative
+reconciliation, configured USD rates/day/lifetime and request quotas, four-model
+turn ceiling, local input size guard and 1024-token provider output caps. The
+HTTP agent now fails closed before provider construction for absent/insufficient
+allowance. SQLite ledger survives restart and simultaneous workers. Agent logs
+contain only request ID, state, latency, counts and sanitized exception metadata.
+CLI calls and other API-key users remain outside the ledger; provider-side hard
+stop and hosted validation remain required before public paid access. Added
+docs/agent-spend-controls.md and offline regression tests; 113 tests pass. No
+provider call, download, reindex or production database migration was made.
+
+
+## V2-08 bounded conversation memory � 2026-11-28
+
+Implemented on feat/agent-conversation-memory, stacked on PR #24 (four CI jobs
+passed). Schema v5 adds session/profile-owned agent_threads and rolling
+agent_turns; FK cascades delete history on session expiry/reset/profile deletion.
+HTTP accepts thread_id, returns memory_enabled=true, rejects unknown/foreign/
+expired/profile-mismatched threads before paid dispatch. Successful exchanges
+only, six messages, 800 UTF-8 bytes/message, seven-day idle TTL; oldest exchanges
+trimmed before the existing context guard. Historical citation provenance is
+bounded and preserved as snapshot evidence. SQLite turn leases prevent concurrent
+workers writing a thread, with stale-worker protection and crash expiry.
+120 offline tests, SQLite hybrid gate, pip check and diff checks pass. No live
+provider request, download, reindex, or corpus migration performed. API continuity
+is ready; browser continuity belongs to V2-10. V2-01/02 human labels, Gemini live
+diagnosis and deployment remain deferred. Next: V2-09 bounded read-only GitHub
+repository context with strict path validation and untrusted content handling.
+
+
+## V2-09 repository context tool � 2026-11-28
+
+Implemented on feat/repository-context-tool, stacked on PR #25 (all four CI jobs
+passed). Fifth read-only tool get_repo_context reads a public default-branch
+root listing or CONTRIBUTING.md at root/.github/docs. Strict repository/path
+allowlist, public metadata check, no redirects/download URLs/submodule target
+fetches; responses streamed under a 256 KiB decompressed cap. Output text <=4 KiB,
+root <=50 entries, 15-minute successful-result cache capped at 100 entries.
+All tool evidence is escaped inside untrusted_github_content delimiters; only
+source html_url fields authorize citations, excluding links embedded in bodies.
+Context URLs are generated from validated repo/ref/path. System prompt explains
+untrusted guidance and snapshot limits. Existing UI text rendering retained.
+130 offline tests pass, plus SQLite gate, pip check and diff check. Anonymous
+live GitHub smoke: astral-sh/ruff root 758 bytes; guide 4096 bytes (truncated).
+The live check caught double decoding of gzip in the new streaming reader; fixed
+and covered by compressed-response and decompressed-byte-limit regressions.
+No paid-provider call, install, download, database migration or reindex required.
+See docs/repository-context.md for boundaries and remaining prompt-injection
+limitations. Next: V2-10 UI filters, score factors, data-flow notice and browser
+thread continuity. Human evaluation and deployment remain user-deferred.
+
+
+## V2-10 discovery UI and conversation continuity � 2026-11-28
+
+Implemented on feat/discovery-ui-filters, stacked on PR #26 (four CI jobs passed).
+Shared language/max_age_days/unassigned_only/good_first_issue_only filters apply
+before keyword/semantic channel candidate limits and recommendation pool cap.
+Filtered vectors use exact cosine over eligible local rows; unfiltered service
+retrieval and heuristic weights are retained. HTTP search uses a fixed 1000-wide
+candidate window and offset paging (up to 1000 fused results); recommendation
+paging covers the existing up-to-50 pool. Responses expose offset/has_more and
+snapshot badges; score weights now come from the ranking service.
+UI includes filter controls, ten-row pages, weighted meters, snapshot labels,
+loading indicator, per-session sample clones, data/privacy notice and reset.
+Browser chat carries thread_id in page memory; new/profile-changed/reloaded or
+expired conversations clear continuity, with fresh credit consent on every send
+and no automatic paid retries. Reset calls the real session deletion endpoint.
+135 offline tests passed, SQLite gate/pip check/diff check passed. Edge desktop/
+mobile baseline (four scenarios), real HTTP partial/fallback fake-provider check,
+and new v2 filter/pagination/meter/loading/clone/privacy/chat/reset scenario all
+passed. Chat-success/expiry browser responses are HTTP stubs; API/graph memory
+has separate fake-model tests. No live-provider success or quality gain claimed.
+Desktop/mobile screenshots inspected; cramped mobile header corrected. Screenshots
+are ignored under data/browser-v2/. No paid request, dependency install, model
+download, database migration or reindex. See docs/discovery-ui.md and browser-smoke.md.
+Next: V2-11 final container memory gates; deployment remains user-deferred to the
+end. V2-01/02 human labeling/quality conclusions remain deferred.
+
+
+## V2-11 offline container memory harness - 2026-11-28
+
+Prepared on feat/v2-container-memory-gate, stacked on PR #27 (all four CI jobs
+passed). V2-11 is NOT complete: image build and 2 GiB/512 MiB measurements are
+user-run long tasks. Deployment remains deferred to the end; no tier selected.
+Added compose.memory.yaml as a separate contribmatch-memory-v2 project with no
+ports/network, one CPU/worker, no extra swap, read-only benchmark scripts and
+separate copied DBs. Production entry point/default agent setting unchanged.
+Benchmark factory imports Gemini/Nebius integrations but injects only a local
+fake chat model; real LangGraph/tool evidence, session ownership, budget ledger
+and follow-up memory are exercised with real cached embeddings. Workload adds
+filtered search/recommendation checks. Benchmark status marker and Docker network
+checks prevent accidental dispatch to a normal paid-provider server.
+Report helper retains image ID, source commit, health/OOM/cgroup evidence and
+writes failures too. PASS requires full offline workload, healthy/living state,
+zero OOM/swap and at least 12.5% headroom; missing evidence is UNVERIFIED.
+141 offline tests, SQLite gate, pip check and diff check pass. Docker Compose
+validated both cap configurations without builds/startups. no-mistakes executable
+remains unavailable; normal checks and PR CI used. No live provider or image build.
+Prepared fresh WAL-safe expanded-corpus copies, each 3685 stored issues:
+data/v2-memory/2g-01/contribmatch.db and data/v2-memory/512m-01/contribmatch.db.
+These destinations exist now; do not repeat backup into them. User commands and
+limits: docs/v2-container-memory.md. Original DBs preserved. User should build
+once, run 2 GiB and send report, then run 512 MiB only after 2 GiB passes. Capture
+logs/diagnostics on failures; never overwrite report files or prune the caches.
+Historical memory results are marked v1 only; V2 verdict pending. Live-provider
+transport/tracing and hosted hardware are outside this offline gate. Human
+labels/quality decisions and deployment remain deferred.
+
+
+## V2-11 measurement and V2-12 integration update - 2026-11-28
+
+PR #28: all four CI checks passed. Reviewed the user-run 2 GiB report at
+`data/v2-memory/2g-01/report.json`: full offline workload PASS, 3007 open/indexed
+issues, peak 948572160 bytes (904.63 MiB), 1143.37 MiB headroom, healthy, no OOM
+and no extra swap. Image/source identity and timings: docs/memory-results.md.
+This is fake-agent/real-embedding local evidence only. 512 MiB remains pending;
+run the existing 512m-01 commands without rebuilding or overwriting reports.
+Deployment remains deferred; no hosting tier chosen.
+
+V2-12 adds Linux Chromium / Windows Edge browser CI on Python 3.12, alongside
+the existing four-job unit/API matrix. The three browser modes consistently
+accept --channel; default is bundled Chromium. All baseline desktop/mobile,
+real API fake-provider fallback, and V2 controls/chat lifecycle checks passed
+locally in Edge. CI uploads synthetic screenshots for seven days. No production
+data, real model download or provider credentials are used in these jobs.
+Human labels/ablations/final quality, live-provider UI success, hosted HTTPS,
+512 MiB capacity and final release reconciliation remain open. No quality gain
+or complete V2-11/V2-12 claim. no-mistakes executable unavailable; regular
+checks and PR CI provide validation.
+
+Validation: 141 offline tests passed; SQLite gate, pip check and git diff check
+passed. Local Edge passed all three browser modes. Remote CI follows in PR.
+
+
+## V2-11 measured capacity and V2-13 release evidence - 2026-11-28
+
+PR #29 all six checks PASS (four foundation, Linux Chromium, Windows Edge).
+Reviewed 512m-01 report: full workload completed, healthy, zero OOM/swap, but
+headroom gate FAIL. Peak 536879104 bytes (512.008 MiB), memory.events max=12627;
+no 512 MiB capacity approval. Same tested image as the 2 GiB passing run.
+Keep current PyTorch runtime; 2 GiB is the passing local reference, not a hosted
+capacity guarantee or paid tier selection. No new benchmark/build is needed now.
+
+V2-13 documentation reconciles stale README implementation/ownership/sync/live
+provider/memory statements, current release checklist, historical audit notice,
+measured memory table and deployment caveats. docs/evaluation-report.md records
+36 fresh dev pairs, 0 rated, and distinguishes fixed-pool reranking from future
+expanded retrieval evaluation. Human labels/ablations/final sample remain deferred;
+no metrics or independent quality gain fabricated. Hosted verification and final
+demo remain open. Current V2 live-provider browser success also remains pending.
+
+Local Playwright Chromium is optional when every smoke mode uses --channel
+msedge. Cleanup command documented, not run automatically: playwright uninstall
+for .venv-browser (no --all); Edge and CI browsers are unaffected. This may remove
+other downloaded Playwright browser assets used by that installation too.
+No runtime change, LLM request, deployment, model download or DB/label edits.
+
+
+## V2-01 human evaluation resumed with batch labeling - 2026-11-29
+
+User requested all questions first and all ratings entered at the end, with
+optional AI assistance and their own final decisions. Added opt-in eval.label
+--batch: full frozen unrated questions, exact-length 0-3/s list, review mapping,
+yes confirmation, edit/cancel, preservation of prior ratings/other splits,
+pre-save unique backup and changed-file detection. Existing sequential mode
+remains. --assisted records human_ai_assisted provenance in either mode;
+AI-assisted decisions are not independent human validation. No paid API needed.
+Generated ignored data/evaluation-v2-dev/questions-dev.txt with all 36 currently
+unrated questions; actual judgments file byte-for-byte unchanged. Numbering on
+resume covers only remaining unlabeled questions; do not reuse stale numbering.
+Human labeling is now resumed at user request, not completed. Quality ablations,
+final sample and deployment still open. Nebius live-browser success remains
+pending; earlier submitted JSON was search and ledger had zero requests.
+
+Validation: 146 offline tests passed, including batch confirmation/cancel/invalid
+input/skip/resume/backup/provenance/concurrent-change checks. CLI help, pip check
+and diff checks passed. no-mistakes executable unavailable; standard PR CI used.
+
+
+## Batch input correction and requested rating reset - 2026-11-29
+
+User reported repeated prompting after 26 responses. Inspection found 36 dev
+pairs and zero saved ratings. Earlier batch mode rejected individual input lines
+because every line had to contain all ratings. Fixed collection across lines
+(one rating per line or pasted space/comma groups), collected/total progress,
+rejection of excessive/invalid lines without losing the draft, and automatic
+transition to mapping confirmation at the exact total. yes saves/exits; q
+cancels the unsaved draft. No arbitrary 26-question cutoff introduced.
+Preserved an ignored pre-reset backup in the dev bundle. No saved ratings needed
+clearing; all 36 remain unlabeled. Original corpus and historical v1 labels
+untouched. Old labeler processes must be interrupted/restarted by the user.
+
+Validation: 148 offline tests passed, including 36-entry multiline completion
+and invalid/excess-line recovery regressions. No actual evaluation labels saved.
+
+
+## V2-01 labels verified and V2-02 diagnostic comparison - 2026-11-29
+
+Verified 36/36 dev labels saved (12 per profile), all human_ai_assisted. Generated
+ignored data/evaluation-v2-dev/dev-report.json with the existing reporter. No
+label/provenance edits. Macro nDCG@10: label_only .8255, semantic .7883,
+personalized .7276, hybrid .7098, keyword .7251, random .5600. Personalized does
+not win; these assistant-guided developer judgments are not independent human
+validation. Original frozen corpus has 752 vectors, not the expanded 3007.
+
+Added eval.ablate for read-only frozen-snapshot/in-memory diagnostics using
+stored vectors and frozen timestamps, no downloads/providers/production changes.
+Baseline replay must match the stored ranking. H2 skill coverage, H3 diversity
+(.05 per prior same-repo selection), and H2+H3 produce .6929/.5791/.5617 nDCG;
+do not adopt those tested variants. Current production ranking retained. H1
+clean query changes candidate selection but both old/new top tens have zero
+judged items for every profile; top-50 judgment overlap 1 -> 2 is not a quality
+metric. H1 relevance/cumulative +H1 comparison remains unresolved. No automatic
+promotion to label-only or statistical gain claim from this small assisted set.
+
+Reviewed report: data/evaluation-v2-dev/ablation-report-reviewed.json (aggregate
+provenance, configuration and source hashes). Intermediate ablation-report.json
+preserved. docs/evaluation-report.md contains actual baseline/ablation values and
+limitations; README/checklist reconciled. Next: fresh expanded-corpus pooled
+candidate evaluation preparation. Current eval.prepare rejects >1000 vectors;
+extend the protocol explicitly rather than silently truncating 3007 to fit.
+Final unassisted/independent validation, live-provider browser success and hosted
+deployment remain open. Human dev labeling is now complete with AI assistance.
+
+Validation: full offline suite and five targeted ablation tests passed (153
+current tests, including final report-overwrite regression); pip/diff checks
+passed. Original judgments hash matches the reviewed ablation report.
+
+
+## V2-03 expanded final-pool protocol ready - 2026-11-29
+
+PR #33 all six CI checks verified. Added eval.prepare_expanded for the whole
+expanded index; source preflight: 3685 stored, 3007 open, 3007 compatible vectors.
+Actual preparation remains a user-run model-backed command, NOT run by agent.
+Separate read-only-source SQLite backup; copied snapshot migrations/profiles only.
+Two historical held_out skill profiles, seven predeclared candidate sources,
+union of unseen top3 per source plus fill to20 -> 40-42 fresh pairs. Exact
+skills/URL exclusions cover v1 original, v1 AI, completed v2 dev (even unlabeled
+prior pairs). held_out is a compatibility name, not proof of unseen profiles or
+independent ratings. No existing labels/corpus changed or model reindexed.
+
+Freeze records dev decision hash, weights, implementation/dependency hashes,
+retrieval windows, corpus/source hash, seed, source ranks and query vectors.
+Current production kept; H1 candidate variant experimental. Model revision is
+explicitly unpinned. New report separates fixed-pool metrics from original-top10
+coverage and conditional-unseen P@3; original P@10 stays null unless all10 judged.
+No full-index recall, unjudged-as-zero, or final quality result claimed.
+Progress/failure checkpoints and full frozen handout are generated by preparation.
+Output directories never reused; preserve failed attempts and use fresh paths.
+See docs/expanded-evaluation.md for the long user command and recovery protocol.
+
+Approximate progress: ~90% implementation; ~80-85% validated release. Remaining:
+real final-pool preparation/judging/report (AI provenance explicit), H1 quality
+assessment without final tuning, controlled V2 live-provider browser success,
+hosted billing/HTTPS/storage/restart checks (deployment deferred to end), final
+demo/docs/default-branch reconciliation and optional public-repo history review.
+Percentages are estimates, not measured task-completion metrics.
+
+Validation: 158 offline tests passed, including >1000-vector handling, source
+preservation, exact pair exclusions, deterministic repeat sampling, failure
+checkpoints, incomplete-label rejection and unknown-original-precision reporting.
+CLI help, pip check and diff checks passed. No real final pool prepared yet.
+
+
+## Final assisted evaluation and controlled-test evidence reviewed - 2026-11-29
+
+All 40 final labels saved, each human_ai_assisted; saved final-report.json equals
+fresh calculation exactly. Prior exclusions/snapshot/ranking checks were verified
+and implementation hashes still match. Final macro fixed-pool nDCG: personalized
+.7197, hybrid .7046, semantic .6792, keyword .5938, label_only .5174, random .5292.
+Original top10 coverage .3-.7; all original P@10 null, unjudged not zero.
+Conditional unseen P@3 is reported separately. Dev and final scores are not a
+before/after gain (different profiles/corpus/pooling). No production tuning or
+independent expert-validation claim. docs/evaluation-report.md now includes both.
+
+Dedicated live test ledger has one reconciled Nebius request, UTC timestamp
+2026-11-28T16:25:55.859936+00:00; 1927 input/114 output tokens; app accounting
+$0.000227 vs $0.006029 reserved. Two successful history messages. Backend success
+verified, browser rendering/provider invoice not independently verified. No new
+paid call. Keep the consumed one-request quota; no ledger resets for retries.
+PR #34 all 6 checks verified; docs/checklist updated. No runtime/label changes.
+
+User policy: ask for explicit per-task approval before native Computer Use or
+local browser automation. User reports Computer Use disabled. Continue terminal,
+file and offline checks within authorized scope; do not invoke a local validation
+pipeline that could take over the desktop. GitHub CI browser jobs run on remote
+runners, not this PC. Remaining: direct live-browser response evidence (prefer
+existing response over another paid run), hosted billing/HTTPS/storage/restart
+verification at end, final demo/default-branch and optional publication review.
