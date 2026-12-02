@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 import sqlite3
 
@@ -61,6 +63,32 @@ class APITests(unittest.TestCase):
             self.assertEqual(response.status_code, 503)
             self.assertNotIn('private/path', response.text)
             self.assertEqual(self.client.get('/api/v1/search', params={'q': 'python', 'mode': 'keyword'}).status_code, 200)
+
+    def test_keyword_search_completes_while_model_is_encoding(self):
+        encoding = Event()
+        release = Event()
+        encode = self.client.app.state.encoder.encode
+
+        def slow_encode(texts):
+            encoding.set()
+            if not release.wait(timeout=15):
+                raise AssertionError('Test did not release the encoder')
+            return encode(texts)
+
+        def search(mode):
+            return self.client.get('/api/v1/search', params={'q': 'python', 'mode': mode})
+
+        with patch.object(self.client.app.state.encoder, 'encode', side_effect=slow_encode):
+            with ThreadPoolExecutor(max_workers=2) as requests:
+                hybrid = requests.submit(search, 'hybrid')
+                try:
+                    self.assertTrue(encoding.wait(timeout=5))
+                    keyword = requests.submit(search, 'keyword').result(timeout=5)
+                    self.assertEqual(keyword.status_code, 200, keyword.text)
+                    self.assertEqual(keyword.json()['results'][0]['match_method'], 'keyword_rrf')
+                finally:
+                    release.set()
+                self.assertEqual(hybrid.result(timeout=5).status_code, 200)
 
     def test_database_error_is_safe_503(self):
         with patch('contribmatch.api.admin.connect', side_effect=sqlite3.OperationalError('private/path')):

@@ -36,8 +36,7 @@ class AgentTools:
         def search():
             db = connect(self.path)
             try:
-                with self._lock:
-                    rows = SearchService(db, self.encoder).search(query, limit=limit)
+                rows = SearchService(db, self.encoder, encoder_lock=self._lock).search(query, limit=limit)
                 return [dict(row, body=(row['body'] or '')[:600]) for row in rows]
             finally:
                 db.close()

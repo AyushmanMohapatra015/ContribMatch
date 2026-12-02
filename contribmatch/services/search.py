@@ -1,5 +1,6 @@
 """BM25, cosine KNN, and reciprocal rank fusion over the issue index."""
 import re
+from contextlib import nullcontext
 
 import sqlite_vec
 
@@ -14,8 +15,9 @@ def literal_query(text):
 
 
 class SearchService:
-    def __init__(self, db, encoder):
+    def __init__(self, db, encoder, *, encoder_lock=None):
         self.db, self.encoder = db, encoder
+        self.encoder_lock = encoder_lock if encoder_lock is not None else nullcontext()
 
     def search(self, query, *, limit=10, candidate_k=50, mode='hybrid', filters=None, now=None, offset=0):
         if mode not in ('hybrid', 'semantic', 'keyword'):
@@ -42,7 +44,10 @@ class SearchService:
                                     (self.encoder.model_name,)).fetchone()
             if mixed:
                 raise ValueError('Index model differs from query model; reindex first')
-            vector = sqlite_vec.serialize_float32(normalize(self.encoder.encode([query])[0]))
+            # Serialize shared model loading and inference without blocking keyword SQL.
+            with self.encoder_lock:
+                embedding = self.encoder.encode([query])[0]
+            vector = sqlite_vec.serialize_float32(normalize(embedding))
         else:
             vector = sqlite_vec.serialize_float32([1.0] + [0.0] * 383)
         sql = '''WITH raw_vec AS MATERIALIZED (

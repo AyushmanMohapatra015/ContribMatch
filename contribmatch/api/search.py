@@ -23,14 +23,12 @@ def search(request: Request, q: str = Query(min_length=1, max_length=2000),
     start = time.perf_counter()
     db = connect(request.app.state.settings.database_path)
     try:
-        # One model per process; serialize inference to avoid concurrent model loads.
-        with request.app.state.search_lock:
-            try:
-                rows = SearchService(db, request.app.state.encoder).search(
-                    q, limit=min(limit+1,1000-offset), candidate_k=1000, mode=mode,
-                    filters=filters, offset=offset)
-            except (OSError, RuntimeError, ValueError):
-                raise HTTPException(503, 'Search model unavailable or index incompatible; verify model cache and reindex') from None
+        service = SearchService(db, request.app.state.encoder, encoder_lock=request.app.state.search_lock)
+        try:
+            rows = service.search(q, limit=min(limit+1,1000-offset), candidate_k=1000,
+                                  mode=mode, filters=filters, offset=offset)
+        except (OSError, RuntimeError, ValueError):
+            raise HTTPException(503, 'Search model unavailable or index incompatible; verify model cache and reindex') from None
         latest = db.execute('SELECT max(indexed_at) FROM repositories').fetchone()[0]
         has_more = len(rows) > limit
         results = [SearchResult(issue_id=row['id'], repo=row['repository'], number=row['number'],
