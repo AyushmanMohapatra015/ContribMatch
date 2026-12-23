@@ -27,6 +27,7 @@ Thumbs.db
 
 # Local evaluation snapshots and human annotations
 data/evaluation*/
+data/workshop-pilot/
 .venv-bench/
 data/browser-v2/
 data/v2-memory/

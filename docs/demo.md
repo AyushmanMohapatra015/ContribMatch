@@ -70,3 +70,21 @@ time to first choice, the chosen public issue URL, the proposed first step,
 and any blocker. Record timeouts and rounds with no choice. Ask separately
 whether students attempted the task afterward. Report the number of students
 and incomplete rounds with any timing results.
+
+Copy the [blank rounds sheet](workshop-rounds.csv) to `data/workshop-pilot/rounds.csv`
+and keep the filled copy local. Use `contribmatch` and `github` for the tool,
+`1` or `2` for order, and `selected`, `timeout`, or `no_choice` for the outcome.
+Record `selected` only once the student gives both an issue and a first action.
+Fill time, issue URL and first action for selections. Set `attempted` to
+`yes`, `no`, or `unknown` and update it when follow-up arrives. Use the blocker
+field for friction in any round. Leave selection and follow-up fields blank
+for an unsuccessful round.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/summarize_workshop.py data/workshop-pilot/rounds.csv
+```
+
+Report selection counts and missing rounds alongside timing. Each tool's median
+uses its successful rounds. The paired time difference uses only students who
+selected an issue with both tools and reports how many qualified. A negative
+difference means ContribMatch took fewer seconds in that paired sample.
