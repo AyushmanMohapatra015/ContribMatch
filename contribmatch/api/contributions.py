@@ -1,6 +1,8 @@
-"""Private, self-reported progress on GitHub issues and pull requests."""
+"""Private contribution progress and on-demand GitHub status."""
+import asyncio
 from contextlib import closing
 from datetime import UTC, datetime
+import math
 import re
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -8,8 +10,10 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from contribmatch.database import connect
+from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubNotFoundError, GitHubRateLimitError
 from contribmatch.sessions import session_id
 
 router = APIRouter(prefix='/contributions')
@@ -48,6 +52,46 @@ class ShortlistExport(BaseModel):
     entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_CONTRIBUTIONS)
 
 
+class GitHubStatus(BaseModel):
+    kind: Literal['issue', 'pull_request']
+    state: Literal['open', 'closed', 'draft', 'merged', 'unavailable']
+    url: str
+    checked_at: datetime
+    source: Literal['github'] = 'github'
+
+
+class ContributionStatus(BaseModel):
+    contribution: Contribution
+    github: GitHubStatus
+
+
+def _owned_contribution(path, owner, entry_id):
+    with closing(connect(path)) as db:
+        row = db.execute('SELECT id, url, status, updated_at FROM contributions WHERE owner_session_id=? AND id=?',
+                         (owner, entry_id)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail='Contribution not found')
+    return Contribution.model_validate(dict(row))
+
+
+def _github_state(data, url, number, kind):
+    if kind == 'issue' and 'pull_request' in data:
+        return 'unavailable'
+    state, result_url = data.get('state'), data.get('html_url')
+    if (state not in ('open', 'closed') or type(data.get('number')) is not int or data['number'] != number
+            or not isinstance(result_url, str) or result_url.casefold() != url.casefold()):
+        raise GitHubError('Unexpected issue or pull request response')
+    if kind == 'pull_request':
+        merged, draft = data.get('merged'), data.get('draft')
+        if type(merged) is not bool or (state == 'open' and (merged or type(draft) is not bool)):
+            raise GitHubError('Unexpected pull request status')
+        if merged:
+            return 'merged'
+        if state == 'open' and draft:
+            return 'draft'
+    return state
+
+
 def _session_contributions(request: Request) -> list[Contribution]:
     with closing(connect(request.app.state.settings.database_path)) as db:
         rows = db.execute(
@@ -73,6 +117,29 @@ def export_shortlist(request: Request, payload: ShortlistExport) -> str:
             raise HTTPException(status_code=404, detail='Contribution not found')
         lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
     return '\n'.join(lines) + '\n'
+
+
+@router.get('/{entry_id}/status')
+async def check_contribution_status(request: Request, entry_id: EntryId) -> ContributionStatus:
+    entry = await run_in_threadpool(_owned_contribution, request.app.state.settings.database_path,
+                                   session_id(request), entry_id)
+    owner, repo, resource, number_text = GITHUB_LINK.fullmatch(entry.url).groups()
+    number = int(number_text)
+    kind = 'issue' if resource == 'issues' else 'pull_request'
+    try:
+        async with asyncio.timeout(8), GitHubClient(token='', max_retries=0) as client:
+            read = client.get_issue if kind == 'issue' else client.get_pull_request
+            data = await read(f'{owner}/{repo}', number)
+            state = _github_state(data, entry.url, number, kind)
+    except GitHubNotFoundError:
+        state = 'unavailable'
+    except GitHubRateLimitError as exc:
+        raise HTTPException(503, str(exc), headers={'Retry-After': str(max(1, math.ceil(exc.retry_after)))}) from None
+    except (GitHubError, TimeoutError):
+        raise HTTPException(502, 'Could not verify the current status. Check the saved link on GitHub.') from None
+
+    github = GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
+    return ContributionStatus(contribution=entry, github=github)
 
 
 @router.post('')

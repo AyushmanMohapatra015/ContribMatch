@@ -18,6 +18,10 @@ class GitHubError(RuntimeError):
     """A safe-to-display error; response bodies and credentials are omitted."""
 
 
+class GitHubNotFoundError(GitHubError):
+    pass
+
+
 class GitHubRateLimitError(GitHubError):
     def __init__(self, retry_after: float):
         self.retry_after = retry_after
@@ -178,6 +182,8 @@ class GitHubClient:
                 await self._sleep(min(2 ** attempt, self.max_wait))
                 attempt += 1
                 continue
+            if response.status_code == 404:
+                raise GitHubNotFoundError('GitHub returned HTTP 404')
             if response.status_code != 200:
                 raise GitHubError(f'GitHub returned HTTP {response.status_code}')
             # A successful final quota-consuming request must block subsequent calls.
@@ -244,6 +250,12 @@ class GitHubClient:
         if issue_number < 1:
             raise ValueError('Issue number must be positive')
         return await self._object(f'/repos/{_repository(repo)}/issues/{issue_number}')
+
+    async def get_pull_request(self, repo: str, number: int) -> dict:
+        if number < 1:
+            raise ValueError('Pull request number must be positive')
+        response = await self._request(f'/repos/{_repository(repo)}/pulls/{number}', max_bytes=1_000_000)
+        return self._json(response, dict)
 
     async def issue_timeline(self, repo: str, issue_number: int) -> tuple[list, bool]:
         path = f'/repos/{_repository(repo)}/issues/{issue_number}/timeline'

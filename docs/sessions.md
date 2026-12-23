@@ -44,6 +44,7 @@ temporary shortlist.
 | --- | --- |
 | `GET /api/v1/contributions` | The session's entries, most recently updated first. |
 | `POST /api/v1/contributions` | Takes `url` and `status` (`saved`, `in_progress`, or `submitted`). Saving the same link updates its entry. Each response includes `source: self_reported`. |
+| `GET /api/v1/contributions/{entry_id}/status` | Checks the saved link anonymously on GitHub and returns the unchanged self-reported entry plus the public resource state and time checked. |
 | `POST /api/v1/contributions/export` | Takes `entry_ids` from the current session and returns a copyable plain-text shortlist with GitHub URLs and self-reported statuses. |
 | `DELETE /api/v1/contributions/{entry_id}` | Removes an entry in the current session. |
 
@@ -51,6 +52,12 @@ Select one or more entries to prepare a shortlist for a mentor. The API returns
 the text to the current session so the student can choose where to share it.
 If any selected entry was removed or belongs to another session, the export
 returns `404`.
+
+An issue can be open or closed. A pull request can be open, draft, closed, or
+merged. An unavailable result means the public link could not be found or an
+issue URL points to a pull request. Verify the current link on GitHub if it has
+moved. A GitHub status describes the linked item and does not verify who did the
+work. The check leaves the saved entry and its self-reported status unchanged.
 
 The API accepts up to 50 entries per session. Session expiry and reset remove
 these entries along with the session. Schema v6 adds the progress table and keeps

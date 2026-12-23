@@ -37,6 +37,10 @@ def rehearse(client, query, language):
         entries = request(client, 'GET', '/contributions').json()
         if not any(entry['id'] == saved['id'] and entry['url'] == issue['html_url'] for entry in entries):
             raise RuntimeError('The saved issue was missing on the next request.')
+        status = request(client, 'GET', f"/contributions/{saved['id']}/status").json()
+        if status['contribution'] != saved or status['github']['state'] not in ('open', 'closed'):
+            raise RuntimeError('Could not verify GitHub status for the saved issue.')
+        print(f"Saved progress: {saved['status']} (self-reported). Current GitHub state: {status['github']['state']}.")
         shortlist = request(client, 'POST', '/contributions/export', json={'entry_ids': [saved['id']]}).text
         if 'Progress is self-reported.' not in shortlist or f"- Saved | {issue['html_url']}" not in shortlist:
             raise RuntimeError('The shortlist did not include the selected issue and its self-reported status.')
