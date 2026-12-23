@@ -47,9 +47,11 @@ target, any `language` filter must match. This option is available through the A
 The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
 `GET /api/v1/search/global/start`) include a sourced `brief`. Testing and
 documentation issues can receive a suggested first step, a setup reference,
-and a verified root directory when available. A closed issue, existing work,
-or uncertain timeline changes the suggested action. The brief is exposed
-through the API.
+and a verified root directory when available. The check also looks for open
+[GitHub issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies?apiVersion=2022-11-28#list-dependencies-an-issue-is-blocked-by)
+and links to them before suggesting any edits. Partial or unavailable dependency
+results prompt the contributor to confirm readiness. The brief is exposed through
+the API.
 
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode

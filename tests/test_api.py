@@ -127,6 +127,8 @@ class APITests(unittest.TestCase):
                 return httpx.Response(200, json=issue)
             if request.url.path == base + '/issues/1/timeline' and timeline_ok:
                 return httpx.Response(200, json=[])
+            if request.url.path == base + '/issues/1/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
             if request.url.path == base and context_ok:
                 return httpx.Response(200, json={'private': False, 'full_name': 'owner/repo',
                                                  'default_branch': 'develop'})
@@ -164,6 +166,51 @@ class APITests(unittest.TestCase):
             self.assertEqual(deferred['availability'], 'confirm_first')
             self.assertNotIn(base, paths)
             self.assertIn('confirm', deferred['first_step']['instruction'])
+
+    def test_start_brief_cites_live_blockers_and_handles_missing_dependency_coverage(self):
+        base = '/repos/owner/repo/issues/1'
+        blocker = 'https://github.com/other/repo/issues/8'
+        closed = 'https://github.com/other/repo/issues/7'
+        requests = []
+        dependencies = [{'state': 'open', 'html_url': blocker}, {'state': 'closed', 'html_url': closed}]
+        dependency_status = 200
+        next_page = f'<https://api.github.com{base}/dependencies/blocked_by?page=2>; rel="next"'
+
+        def respond(request):
+            requests.append(request.url.path)
+            self.assertNotIn('authorization', request.headers)
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': [], 'title': 'Add tests'})
+            if request.url.path == base + '/timeline':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/dependencies/blocked_by':
+                self.assertEqual(request.url.params['per_page'], '20')
+                self.assertNotIn('page', request.url.params)
+                return httpx.Response(dependency_status, json=dependencies, headers={'Link': next_page})
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        url = '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            result = self.client.get(url)
+            self.assertEqual(result.status_code, 200, result.text)
+            brief = result.json()['brief']
+            self.assertEqual(brief['availability'], 'blocked_by_open_issue')
+            self.assertEqual(brief['blocking_dependencies'], {'coverage': 'partial', 'open_issue_urls': [blocker]})
+            self.assertEqual(brief['first_step']['sources'], ['https://github.com/owner/repo/issues/1', blocker])
+            self.assertNotIn('/repos/owner/repo', requests)
+
+            dependencies.clear()
+            brief = self.client.get(url).json()['brief']
+            self.assertEqual(brief['availability'], 'confirm_first')
+            self.assertEqual(brief['blocking_dependencies']['coverage'], 'partial')
+
+            dependency_status = 404
+            brief = self.client.get(url).json()['brief']
+            self.assertEqual(brief['availability'], 'confirm_first')
+            self.assertEqual(brief['blocking_dependencies'], {'coverage': 'unavailable', 'open_issue_urls': []})
 
     def test_global_search_uses_public_github_without_importing_results(self):
         hit = dict(id=123, html_url='https://github.com/outside/project/issues/42',

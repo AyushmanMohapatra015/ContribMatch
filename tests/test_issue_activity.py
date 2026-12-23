@@ -1,10 +1,21 @@
 import unittest
 from datetime import datetime, timezone
 
-from contribmatch.services.issue_activity import issue_activity
+from contribmatch.services.issue_activity import blocking_dependencies, issue_activity
 
 
 class IssueActivityTests(unittest.TestCase):
+    def test_blocking_dependencies_use_only_valid_open_issue_links(self):
+        url = 'https://github.com/another/project/issues/7'
+        result = blocking_dependencies([
+            {'state': 'open', 'html_url': url}, {'state': 'open', 'html_url': url},
+            {'state': 'closed', 'html_url': 'https://github.com/another/project/issues/8'},
+            {'state': 'open', 'html_url': 'https://example.com/not-a-github-issue'},
+            {'state': 'open', 'html_url': 'https://github.com/../repo/issues/7'},
+        ], True, issue_open=True)
+        self.assertEqual(result, {'coverage': 'partial', 'open_issue_urls': [url]})
+        self.assertEqual(blocking_dependencies(None, False, issue_open=False)['coverage'], 'not_checked')
+
     def test_activity_respects_age_and_timeline_coverage(self):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
         evidence = issue_activity('2026-09-23T00:00:00Z', None, False, now)
