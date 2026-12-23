@@ -6,6 +6,7 @@ import time
 from threading import Lock
 
 from contribmatch.database import connect
+from contribmatch.services.difficulty import assess_difficulty
 from contribmatch.services.github_client import GitHubClient, context_target
 from contribmatch.services.profile import get_profile
 from contribmatch.services.search import SearchService
@@ -51,9 +52,9 @@ class AgentTools:
             row = db.execute('SELECT labels,html_url FROM issues WHERE id=?', (issue_id,)).fetchone()
             if row is None:
                 raise LookupError('Issue not found')
-            easy = 'good first issue' in [label.lower() for label in json.loads(row['labels'] or '[]')]
-            return {'issue_id': issue_id, 'difficulty': 'beginner' if easy else 'unknown',
-                    'reasoning': 'good first issue label present' if easy else 'No reliable difficulty label',
+            difficulty, _, evidence = assess_difficulty(json.loads(row['labels'] or '[]'))
+            return {'issue_id': issue_id, 'difficulty': difficulty,
+                    'reasoning': evidence,
                     'estimated_hours': None, 'html_url': row['html_url']}
         finally:
             db.close()
@@ -68,14 +69,15 @@ class AgentTools:
               JOIN repositories r ON r.id=i.repo_id WHERE i.id=?''', (issue_id,)).fetchone()
             if row is None:
                 raise LookupError('Issue not found')
+            labels = json.loads(row['labels'] or '[]')
+            difficulty, _, evidence = assess_difficulty(labels, profile['experience_level'])
             return {'issue_id': issue_id, 'profile_id': profile_id,
                     'local_issue_id': issue_id, 'github_issue_number': row['number'],
                     'repository': row['full_name'],
-                    'difficulty': 'beginner' if 'good first issue' in
-                        [label.lower() for label in json.loads(row['labels'] or '[]')] else 'unknown',
+                    'difficulty': difficulty, 'difficulty_evidence': evidence,
                     'profile_summary': profile['profile_summary'][:2000],
                     'title': row['title'], 'repository_language': row['language'],
-                    'labels': json.loads(row['labels'] or '[]'), 'html_url': row['html_url'],
+                    'labels': labels, 'html_url': row['html_url'],
                     'limitation': 'These are observed signals, not proof of required skills or qualification.'}
         finally:
             db.close()
