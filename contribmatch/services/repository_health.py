@@ -57,13 +57,18 @@ async def observe(repo, now):
                 'sampled_issues': evaluated, 'replied_within_week': timely}
 
 
-async def apply_repository_health(ranked):
+async def apply_repository_health(ranked, *, cache=None):
     repos = list(dict.fromkeys(item['repo'].lower() for item in ranked))[:2]
     now = datetime.now(timezone.utc)
 
     async def check(repo):
-        try:
+        async def load():
             return await asyncio.wait_for(observe(repo, now), timeout=4)
+
+        try:
+            if cache is not None:
+                return await cache.get(repo, load, cache_if=lambda result: result is not None)
+            return await load()
         except (TimeoutError, GitHubError, ValueError):
             return None
 

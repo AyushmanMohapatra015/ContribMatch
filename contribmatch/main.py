@@ -19,6 +19,7 @@ from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
+from contribmatch.services.github_cache import GitHubReadCache
 from contribmatch.sessions import SessionStore, RateLimiter, session_boundary
 
 
@@ -44,7 +45,12 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
         app.state.agent_model_factory = model_factory or (
             lambda: get_chat_model(config.llm_provider, config.llm_model))
         app.state.agent_tools = AgentTools(config.database_path, app.state.encoder, lock=app.state.search_lock)
-        yield
+        app.state.candidate_cache = GitHubReadCache(ttl=90)
+        app.state.repository_health_cache = GitHubReadCache(ttl=900)
+        try:
+            yield
+        finally:
+            await asyncio.gather(app.state.candidate_cache.close(), app.state.repository_health_cache.close())
 
     app = FastAPI(title='ContribMatch', version='0.1.0', lifespan=lifespan,
                   description='Open-source issue search. RRF scores are not match probabilities.')

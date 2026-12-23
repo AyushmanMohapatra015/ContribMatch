@@ -24,3 +24,33 @@ Suggested commit subjects: `feat: add issue ingestion`, `fix: invalidate stale v
 ## Scope and review
 
 `planning/CHECKPOINT.md` tracks completed and pending work. Report unverified experiments honestly. Additional agents may help with bounded research or review; the maintainer remains responsible for checking their findings.
+
+## Keep verification output short
+
+Run the targeted tests while editing. Run the full suite before opening the
+PR and keep its output in a local log. Share the summary or the failing
+traceback when working with Codex.
+
+```powershell
+# Targeted cache tests
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_github_cache.py -q
+
+# Full backend suite. Display the summary on success or the failure excerpt.
+$contribMatchTestLog = Join-Path ([System.IO.Path]::GetTempPath()) 'contribmatch-tests.log'
+.venv/Scripts/python.exe -m unittest discover -s tests -q *> $contribMatchTestLog
+$contribMatchTestExit = $LASTEXITCODE
+if ($contribMatchTestExit -eq 0) {
+    Select-String -LiteralPath $contribMatchTestLog -Pattern '^Ran \d+ tests', '^OK$' |
+        ForEach-Object { $_.Line }
+} else {
+    Select-String -LiteralPath $contribMatchTestLog -Pattern '^(ERROR|FAIL):' -Context 0, 16
+    "Test exit code $contribMatchTestExit. Full output in $contribMatchTestLog"
+}
+
+# Summary of changed files and a whitespace check
+git diff --stat
+git diff --check
+
+# CI status for the current branch's PR
+gh pr checks --json name,state --jq '.[] | [.name,.state] | @tsv'
+```

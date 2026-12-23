@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.api.search import public_candidates
-from contribmatch.services.global_matches import discovery_terms, rank_public
+from contribmatch.services.global_matches import LANGUAGES, discovery_terms, rank_public
 from contribmatch.services.profile import get_profile
 from contribmatch.services.repository_health import apply_repository_health
 
@@ -41,8 +41,15 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
                 raise HTTPException(503, 'Local ranking unavailable. Try Global GitHub search.') from None
 
     async def fetch(search_topic):
-        data = await public_candidates(search_topic, 1, language, max_age_days, unassigned_only,
-                                       good_first_issue_only, per_page=30)
+        async def load():
+            return await public_candidates(search_topic, 1, language, max_age_days, unassigned_only,
+                                           good_first_issue_only, per_page=30)
+
+        if not language or language in LANGUAGES.values():
+            key = (search_topic, language, max_age_days, unassigned_only, good_first_issue_only)
+            data = await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
+        else:
+            data = await load()
         return await run_in_threadpool(rank, data['results']), data['incomplete']
 
     ranked, incomplete = await fetch(topic)
@@ -50,7 +57,8 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
     if not ranked and not incomplete and topic and (language or good_first_issue_only):
         topic = ''
         ranked, incomplete = await fetch(topic)
-    return {'recommendations': await apply_repository_health(ranked), 'language': language,
+    return {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
+            'language': language,
             'topic': topic, 'incomplete': incomplete}
 
 
