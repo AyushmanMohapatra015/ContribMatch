@@ -507,6 +507,25 @@ class APITests(unittest.TestCase):
             self.client.cookies.clear()
             self.assertEqual(self.client.get(global_url).status_code, 404)
 
+    def test_global_browser_order_offers_different_repositories_and_keeps_strict_score_opt_in(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        candidates = [dict(github_id=number, repo=repo, html_url=f'https://github.com/{repo}/issues/{number}',
+                           title='Add pytest fixtures', labels=['good first issue'], snippet='',
+                           comments_count=0, assignee_count=0)
+                      for number, repo in enumerate(['org/main'] * 4 + ['org/other', 'org/third'], start=1)]
+        with patch('contribmatch.api.recommend.public_candidates',
+                   return_value={'results': candidates, 'incomplete': False}) as fetch:
+            diverse = self.client.get(path).json()
+            strict = self.client.get(path, params={'order': 'score'}).json()
+            self.assertEqual(diverse['order'], 'diverse')
+            self.assertEqual(strict['order'], 'score')
+            self.assertEqual([item['github_id'] for item in diverse['recommendations']], [1, 2, 5, 6, 3, 4])
+            self.assertEqual([item['github_id'] for item in strict['recommendations']], list(range(1, 7)))
+            self.assertEqual(sorted(diverse['recommendations'], key=lambda item: item['github_id']), strict['recommendations'])
+            fetch.assert_awaited_once()
+
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},
                        {'q': 'x', 'limit': 101}, {'q': 'x', 'mode': 'bad'},

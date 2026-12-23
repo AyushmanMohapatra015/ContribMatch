@@ -1,6 +1,7 @@
 """Rank a bounded public search result locally, without importing it."""
 import math
 import re
+from collections import Counter
 from datetime import datetime, timezone
 
 from contribmatch.services.embeddings import normalize
@@ -25,6 +26,9 @@ ALIASES = {
 }
 HEURISTIC_WEIGHTS = {key: weight / (1 - SCORE_WEIGHTS['cosine']) for key, weight in SCORE_WEIGHTS.items()
                      if key != 'cosine'}
+FIRST_CHOICES = 5
+FIRST_CHOICES_PER_REPOSITORY = 2
+MAX_DIVERSITY_SCORE_GAP = .05
 
 
 def tokens(text):
@@ -69,6 +73,28 @@ def secondary_language(profile, primary, explicit_language):
         return ''
     return next((LANGUAGES[word] for word in tokens(profile['manual_skills'] or '')
                  if word in LANGUAGES and LANGUAGES[word] != primary), '')
+
+
+def diversify_top_repositories(ranked):
+    """Promote close-scoring alternatives so one repository does not fill the first choices."""
+    remaining = list(ranked)
+    top = []
+    counts = Counter()
+    for _ in range(min(FIRST_CHOICES, len(remaining))):
+        best = remaining[0]
+        position = 0
+        if counts[best['repo'].casefold()] >= FIRST_CHOICES_PER_REPOSITORY:
+            minimum = best['match_score'] - MAX_DIVERSITY_SCORE_GAP
+            for index, alternative in enumerate(remaining[1:], start=1):
+                if alternative['match_score'] < minimum:
+                    break
+                if counts[alternative['repo'].casefold()] < FIRST_CHOICES_PER_REPOSITORY:
+                    position = index
+                    break
+        selected = remaining.pop(position)
+        top.append(selected)
+        counts[selected['repo'].casefold()] += 1
+    return top + remaining
 
 
 def _semantic_scores(encoder, summary, texts):
