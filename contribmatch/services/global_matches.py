@@ -47,18 +47,30 @@ def discovery_terms(profile, language, good_first):
     return language, query
 
 
+def secondary_language(profile, primary, explicit_language):
+    if explicit_language:
+        return ''
+    return next((LANGUAGES[word] for word in tokens(profile['manual_skills'] or '')
+                 if word in LANGUAGES and LANGUAGES[word] != primary), '')
+
+
 def rank_public(profile, items, encoder, language, now=None):
     now = now or datetime.now(timezone.utc)
     candidates = []
     seen = set()
+    seen_ids = set()
     for item in items:
         url = item['html_url'].lower()
-        if url in seen or is_meta_issue(item['title']):
+        issue_id = item['github_id']
+        if url in seen or issue_id in seen_ids or is_meta_issue(item['title']):
             continue
         if re.match(r'mirrored from https://github\.com/[^/]+/[^/]+/issues/\d+', item['snippet'], re.I):
             continue
         seen.add(url)
+        seen_ids.add(issue_id)
         candidates.append(item)
+        if len(candidates) == 30:
+            break
     if not candidates:
         return []
     texts = [' '.join([i['title'], *i['labels'], i['snippet']])[:1200] for i in candidates]
@@ -87,7 +99,7 @@ def rank_public(profile, items, encoder, language, now=None):
                     difficulty_evidence]
         if item['assignee_count']:
             evidence.append('Already assigned. Ask before joining.')
-        ranked.append(dict(item, language=language, difficulty=difficulty,
+        ranked.append(dict(item, language=item.get('language', language), difficulty=difficulty,
                            explanation=' '.join(evidence), score_components=components,
                            score_weights=SCORE_WEIGHTS,
                            match_score=sum(components[k]*w for k, w in SCORE_WEIGHTS.items())))
