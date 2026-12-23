@@ -19,6 +19,23 @@ Use the existing local MiniLM cache. Before recording, check
 `http://127.0.0.1:8012/api/v1/health` and confirm the populated issue and index
 counts. Open `http://127.0.0.1:8012/` manually.
 
+## Rehearse the global workflow
+
+In a second PowerShell window, run the rehearsal while the local app is serving.
+It uses live GitHub results and a fresh anonymous session. It reports the first
+issue's current availability and citations, checks that the issue can be saved
+and exported, and resets its session before exiting. The agent stays disabled.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/rehearse_workshop.py --port 8012 --query documentation --language Python
+```
+
+If GitHub returns an empty or rate-limited response, record the failure and run
+the local search demo below. A passing rehearsal verifies the API workflow at that
+moment. Collect student feedback separately during the workshop.
+
+## Show the current website
+
 1. Create a sample developer profile and show that recommendations include
    score breakdowns and available issue activity. Open a GitHub citation to
    show where viewers can confirm whether the issue is still actionable.
@@ -38,3 +55,18 @@ profiles and supports a descriptive comparison on that pool. See the
 The local demo keeps the paid agent off. The separately recorded provider
 test verified backend completion. For the hosted demo, follow the
 [restricted deployment guide](deployment.md).
+
+## Run a student practice session
+
+Give each student the same task for both tools: find an open issue they would
+consider contributing to and name the first action they would take. Use their
+skill interests or try a sample such as Python documentation, TypeScript web
+testing, or Rust CLI tools. Alternate which tool students use first and give
+each tool the same time limit. Ask students to choose a different issue in the
+second round so they have to search again.
+
+Use anonymous participant codes. For each round, record the tool, its order,
+time to first choice, the chosen public issue URL, the proposed first step,
+and any blocker. Record timeouts and rounds with no choice. Ask separately
+whether students attempted the task afterward. Report the number of students
+and incomplete rounds with any timing results.
