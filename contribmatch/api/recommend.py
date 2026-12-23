@@ -1,8 +1,10 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.api.search import public_candidates
-from contribmatch.services.global_matches import LANGUAGES, discovery_terms, rank_public
+from contribmatch.services.global_matches import LANGUAGES, discovery_terms, rank_public, secondary_language
 from contribmatch.services.profile import get_profile
 from contribmatch.services.repository_health import apply_repository_health
 
@@ -32,7 +34,10 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
             db.close()
 
     profile = await run_in_threadpool(read_profile)
-    language, topic = discovery_terms(profile, language.strip(), good_first_issue_only)
+    explicit_language = language.strip()
+    language, topic = discovery_terms(profile, explicit_language, good_first_issue_only)
+    alternative = secondary_language(profile, language, explicit_language)
+
     def rank(items):
         with state.search_lock:
             try:
@@ -40,26 +45,45 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(503, 'Local ranking unavailable. Try Global GitHub search.') from None
 
-    async def fetch(search_topic):
+    async def fetch(search_topic, search_language, page_size):
         async def load():
-            return await public_candidates(search_topic, 1, language, max_age_days, unassigned_only,
-                                           good_first_issue_only, per_page=30)
+            return await public_candidates(search_topic, 1, search_language, max_age_days,
+                                           unassigned_only, good_first_issue_only, per_page=page_size)
 
-        if not language or language in LANGUAGES.values():
-            key = (search_topic, language, max_age_days, unassigned_only, good_first_issue_only)
-            data = await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
+        if not search_language or search_language in LANGUAGES.values():
+            key = (search_topic, search_language, max_age_days, unassigned_only, good_first_issue_only, page_size)
+            return await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
+        return await load()
+
+    primary = await fetch(topic, language, 30)
+    items, incomplete = primary['results'], primary['incomplete']
+    searches = [{'language': language, 'topic': topic}]
+    if alternative and not incomplete:
+        try:
+            extra = await asyncio.wait_for(fetch('', alternative, 10), timeout=5)
+        except TimeoutError:
+            incomplete = True
+        except HTTPException as exc:
+            if exc.status_code not in (502, 503):
+                raise
+            incomplete = True
         else:
-            data = await load()
-        return await run_in_threadpool(rank, data['results']), data['incomplete']
-
-    ranked, incomplete = await fetch(topic)
-    # Only relax the inferred topic. Never retry failed or partial GitHub searches.
-    if not ranked and not incomplete and topic and (language or good_first_issue_only):
+            # Reserve room for the alternate language before taking more primary hits.
+            alternate_items = [dict(item, language=alternative) for item in extra['results']]
+            items = items[:20] + alternate_items + items[20:]
+            incomplete = extra['incomplete']
+            searches.append({'language': alternative, 'topic': ''})
+    ranked = await run_in_threadpool(rank, items)
+    # Spend at most two search calls, including the existing empty-pool fallback.
+    if not ranked and not incomplete and not alternative and topic and (language or good_first_issue_only):
         topic = ''
-        ranked, incomplete = await fetch(topic)
+        fallback = await fetch(topic, language, 30)
+        ranked = await run_in_threadpool(rank, fallback['results'])
+        incomplete = fallback['incomplete']
+        searches.append({'language': language, 'topic': topic})
     return {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
             'language': language,
-            'topic': topic, 'incomplete': incomplete}
+            'topic': topic, 'incomplete': incomplete, 'discovery_queries': searches}
 
 
 @router.get('/recommend/{profile_id}', response_model=RecommendationResponse)

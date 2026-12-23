@@ -26,6 +26,12 @@ to GitHub anonymously and ranks up to 30 candidates locally using semantic
 similarity, skill mentions, experience, recency and engagement. Your free-form
 skills text is not sent to GitHub. Paging reuses the ranked batch.
 
+When the profile states two supported languages and the language filter is
+blank, discovery searches the second language too. Both searches use the
+selected freshness, assignment, and beginner-label filters. The combined
+batch still ranks up to 30 issues. See the [product roadmap](planning/NEXT_ROADMAP.md)
+for upcoming work.
+
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode
 to keep search terms on the server or to search while GitHub is unavailable.

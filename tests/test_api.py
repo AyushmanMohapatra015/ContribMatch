@@ -7,6 +7,7 @@ from unittest.mock import patch
 import sqlite3
 
 import httpx
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from contribmatch.config import Settings
@@ -231,6 +232,36 @@ class APITests(unittest.TestCase):
             for _ in range(2):
                 self.assertTrue(self.client.get(path, params=params).json()['incomplete'])
             self.assertEqual(fetch.call_count, 4)
+
+    def test_global_matches_include_second_profile_language_with_bounded_fallback(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={
+            'manual_skills': 'Python, pytest, Rust, confidential project'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+
+        def hit(number, repo):
+            return dict(github_id=number, repo=repo, html_url=f'https://github.com/{repo}/issues/{number}',
+                        title='Add tests', labels=[], snippet='', comments_count=0, assignee_count=0)
+
+        primary = dict(results=[hit(i, 'team/python') for i in range(1, 31)], incomplete=False)
+        alternate = dict(results=[primary['results'][0]] + [hit(i, 'team/rust') for i in range(31, 40)],
+                         incomplete=False)
+        with patch('contribmatch.api.recommend.public_candidates',
+                   side_effect=[primary, alternate, primary, primary, HTTPException(503)]) as fetch:
+            params = dict(max_age_days=7, unassigned_only=True, good_first_issue_only=True)
+            response = self.client.get(path, params=params).json()
+            self.assertEqual(len(response['recommendations']), 30)
+            self.assertEqual(sum(issue['language'] == 'Rust' for issue in response['recommendations']), 9)
+            self.assertEqual([call.args for call in fetch.call_args_list], [
+                ('pytest', 1, 'Python', 7, True, True), ('', 1, 'Rust', 7, True, True)])
+            self.assertEqual([call.kwargs['per_page'] for call in fetch.call_args_list], [30, 10])
+            explicit = self.client.get(path, params=dict(params, language='TypeScript')).json()
+            self.assertEqual(explicit['discovery_queries'], [{'language': 'TypeScript', 'topic': 'pytest'}])
+            self.assertEqual(fetch.call_count, 3)
+            partial = self.client.get(path, params=dict(params, max_age_days=30)).json()
+            self.assertTrue(partial['incomplete'])
+            self.assertEqual(len(partial['recommendations']), 30)
+            self.assertEqual(fetch.call_count, 5)
 
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},
