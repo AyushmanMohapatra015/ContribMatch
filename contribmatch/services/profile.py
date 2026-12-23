@@ -25,7 +25,7 @@ def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_le
     summary = (f"{experience_level} developer. Public repository languages: "
                + ', '.join(signals['languages']) + '. Topics: ' + ', '.join(signals['topics'])
                + '. Stated skills: ' + (manual_skills or ''))
-    vector = sqlite_vec.serialize_float32(normalize(encoder.encode([summary])[0]))
+    vector = None if encoder is None else sqlite_vec.serialize_float32(normalize(encoder.encode([summary])[0]))
     now = datetime.now(timezone.utc).isoformat()
     with db:
         target = ('(owner_session_id,github_username)' if owner_session_id is not None else
@@ -39,12 +39,13 @@ def save_profile(db, encoder, *, signals=None, manual_skills=None, experience_le
           (signals['github_username'], signals['display_name'], json.dumps(signals['languages']),
            json.dumps(signals['topics']), experience_level, manual_skills, summary, now, now,owner_session_id)).fetchone()
         profile_id = row[0]
-        db.execute('DELETE FROM profile_vectors WHERE rowid=?', (profile_id,))
-        db.execute('INSERT INTO profile_vectors(rowid,embedding) VALUES(?,?)', (profile_id, vector))
-        db.execute('''INSERT INTO profile_embeddings(profile_id,model_name,embedded_text,created_at)
-          VALUES(?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET model_name=excluded.model_name,
-          embedded_text=excluded.embedded_text,created_at=excluded.created_at''',
-          (profile_id, encoder.model_name, summary, now))
+        if vector is not None:
+            db.execute('DELETE FROM profile_vectors WHERE rowid=?', (profile_id,))
+            db.execute('INSERT INTO profile_vectors(rowid,embedding) VALUES(?,?)', (profile_id, vector))
+            db.execute('''INSERT INTO profile_embeddings(profile_id,model_name,embedded_text,created_at)
+              VALUES(?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET model_name=excluded.model_name,
+              embedded_text=excluded.embedded_text,created_at=excluded.created_at''',
+              (profile_id, encoder.model_name, summary, now))
     return get_profile(db, profile_id)
 
 
