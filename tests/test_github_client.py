@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 
 import httpx
@@ -6,6 +7,23 @@ from contribmatch.services.github_client import GitHubClient, GitHubError, GitHu
 
 
 class GitHubClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timeline_retains_the_first_page_if_the_last_page_times_out(self):
+        events = [{'event': 'cross-referenced'}]
+        calls = []
+
+        async def respond(request):
+            calls.append(request.url.params.get('page', '1'))
+            if calls[-1] == '1':
+                url = 'https://api.github.com/repos/o/r/issues/1/timeline'
+                return httpx.Response(200, json=events, headers={
+                    'Link': f'<{url}?page=2>; rel="next", <{url}?page=4>; rel="last"',
+                })
+            await asyncio.Event().wait()
+
+        async with GitHubClient(token='', transport=httpx.MockTransport(respond)) as client:
+            self.assertEqual(await client.issue_timeline('o/r', 1, timeout=0.05), (events, False))
+        self.assertEqual(calls, ['1', '4'])
+
     async def test_pagination_filters_prs_before_limit_and_deduplicates(self):
         requests = []
 

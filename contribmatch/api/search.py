@@ -17,6 +17,8 @@ from contribmatch.services.search import SearchService
 from contribmatch.services.filters import IssueFilters, discovery_filters, freshness
 
 router = APIRouter()
+LIVE_ISSUE_TIMEOUT = 4
+LIVE_GUIDE_TIMEOUT = 1
 
 
 @router.get('/workshops')
@@ -119,39 +121,43 @@ async def start_issue(request: Request, issue_id: int):
 
 
 async def check_issue(repo, number, github_id):
-    async with GitHubClient(token='', max_retries=0) as client:
+    async with GitHubClient(token='', max_retries=0, max_wait=0) as client:
         try:
-            issue = await client.get_issue(repo, number)
-        except GitHubRateLimitError:
-            raise HTTPException(503, 'GitHub request limit reached. Check the issue directly.') from None
+            async with asyncio.timeout(LIVE_ISSUE_TIMEOUT):
+                issue = await client.get_issue(repo, number)
+        except GitHubRateLimitError as exc:
+            raise HTTPException(503, 'GitHub request limit reached. Check the issue directly.',
+                                headers={'Retry-After': str(max(1, math.ceil(exc.retry_after)))}) from None
+        except TimeoutError:
+            raise HTTPException(504, 'GitHub took too long to refresh the issue. Check it directly.') from None
         except (GitHubError, ValueError):
             raise HTTPException(502, 'Could not refresh this issue. Check GitHub directly.') from None
         if (issue.get('id') != github_id or issue.get('state') not in ('open', 'closed')
                 or not isinstance(issue.get('assignees'), list) or 'pull_request' in issue):
             raise HTTPException(502, 'Could not verify the issue. Check GitHub directly.')
-        try:
-            guide = await client.contribution_guide_url(repo)
-        except GitHubError:
-            guide = None
         events, complete = None, False
         dependencies, dependency_page_complete = None, False
         if issue['state'] == 'open':
             try:
-                events, complete = await asyncio.wait_for(client.issue_timeline(repo, number), timeout=4)
+                dependencies, dependency_page_complete = await asyncio.wait_for(client.issue_blockers(repo, number), timeout=2)
             except (GitHubError, TimeoutError):
                 pass
             try:
-                dependencies, dependency_page_complete = await asyncio.wait_for(client.issue_blockers(repo, number), timeout=2)
+                events, complete = await client.issue_timeline(repo, number)
             except (GitHubError, TimeoutError):
                 pass
         activity = issue_activity(issue.get('updated_at'), events, complete)
         dependencies = blocking_dependencies(dependencies, dependency_page_complete, issue_open=issue['state'] == 'open')
         workflow = identify_workflow(issue)
         status = availability(issue, activity, dependencies)
+        try:
+            guide = await asyncio.wait_for(client.contribution_guide_url(repo), timeout=LIVE_GUIDE_TIMEOUT)
+        except (GitHubError, TimeoutError):
+            guide = None
         root = None
         if workflow != 'unknown' and status == 'no_conflict_observed':
             try:
-                root = await asyncio.wait_for(client.get_repo_context(repo), timeout=3)
+                root = await asyncio.wait_for(client.get_repo_context(repo), timeout=2)
             except (GitHubError, TimeoutError):
                 pass
     return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,

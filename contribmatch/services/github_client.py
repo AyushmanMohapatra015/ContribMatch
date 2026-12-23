@@ -262,26 +262,30 @@ class GitHubClient:
         response = await self._request(path, params={'per_page': 20}, max_bytes=1_000_000, allow_redirects=False)
         return self._json(response, list), 'next' not in response.links
 
-    async def issue_timeline(self, repo: str, issue_number: int) -> tuple[list, bool]:
+    async def issue_timeline(self, repo: str, issue_number: int, *, timeout: float = 3) -> tuple[list, bool]:
         path = f'/repos/{_repository(repo)}/issues/{issue_number}/timeline'
-        response = await self._request(path, params={'per_page': 50}, max_bytes=1_000_000,
-                                       allow_redirects=False)
-        events = self._json(response, list)
-        if 'next' not in response.links:
-            return events, True
-        last_url = response.links.get('last', {}).get('url')
-        if not last_url:
-            return events, False
-        parsed_last = self._safe_url(last_url)
-        last_page = parsed_last.params.get('page', '')
-        if (parsed_last.path != path or not last_page.isascii() or not last_page.isdecimal()
-                or len(last_page) > 8 or int(last_page) < 2):
-            return events, False
+        events = None
         try:
-            last = await self._request(path, params={'per_page': 50, 'page': last_page},
-                                       max_bytes=1_000_000, allow_redirects=False)
-            return events + self._json(last, list), last_page == '2' and 'next' not in last.links
-        except GitHubError:
+            async with asyncio.timeout(timeout):
+                response = await self._request(path, params={'per_page': 50}, max_bytes=1_000_000,
+                                               allow_redirects=False)
+                events = self._json(response, list)
+                if 'next' not in response.links:
+                    return events, True
+                last_url = response.links.get('last', {}).get('url')
+                if not last_url:
+                    return events, False
+                parsed_last = self._safe_url(last_url)
+                last_page = parsed_last.params.get('page', '')
+                if (parsed_last.path != path or not last_page.isascii() or not last_page.isdecimal()
+                        or len(last_page) > 8 or int(last_page) < 2):
+                    return events, False
+                last = await self._request(path, params={'per_page': 50, 'page': last_page},
+                                           max_bytes=1_000_000, allow_redirects=False)
+                return events + self._json(last, list), last_page == '2' and 'next' not in last.links
+        except (GitHubError, TimeoutError):
+            if events is None:
+                raise
             return events, False
 
     async def contribution_guide_url(self, repo: str) -> str | None:

@@ -51,7 +51,9 @@ and a verified root directory when available. The check also looks for open
 [GitHub issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies?apiVersion=2022-11-28#list-dependencies-an-issue-is-blocked-by)
 and links to them before suggesting any edits. Partial or unavailable dependency
 results prompt the contributor to confirm readiness. The brief is exposed through
-the API.
+the API. Each live lookup has a time limit. A slow contribution guide or second
+timeline page can leave the brief incomplete while preserving evidence already
+collected.
 
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode

@@ -1,3 +1,4 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
@@ -113,6 +114,46 @@ class APITests(unittest.TestCase):
         self.assertEqual(response.json()['brief']['availability'], 'check_existing_work')
         self.assertIn(pull, response.json()['brief']['first_step']['sources'])
         self.assertEqual(pages, ['1', '4'])
+
+    def test_live_brief_preserves_blockers_when_guide_times_out(self):
+        base = '/repos/owner/repo/issues/1'
+        blocker = 'https://github.com/other/repo/issues/8'
+        issue_mode = 'open'
+
+        async def respond(request):
+            if request.url.path == base:
+                if issue_mode == 'slow':
+                    await asyncio.Event().wait()
+                if issue_mode == 'limited':
+                    return httpx.Response(429, headers={'Retry-After': '18'})
+                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': []})
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[{'state': 'open', 'html_url': blocker}])
+            if request.url.path == base + '/timeline':
+                return httpx.Response(200, json=[])
+            self.assertEqual(request.url.path, '/repos/owner/repo/community/profile')
+            await asyncio.Event().wait()
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        url = '/api/v1/search/1/start'
+        with (patch('contribmatch.api.search.GitHubClient', side_effect=client),
+              patch('contribmatch.api.search.LIVE_GUIDE_TIMEOUT', 0.05),
+              patch('contribmatch.api.search.LIVE_ISSUE_TIMEOUT', 0.05)):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertIsNone(result['guide'])
+            self.assertEqual(result['brief']['availability'], 'blocked_by_open_issue')
+            self.assertIn(blocker, result['brief']['first_step']['sources'])
+
+            issue_mode = 'slow'
+            self.assertEqual(self.client.get(url).status_code, 504)
+            issue_mode = 'limited'
+            limited = self.client.get(url)
+            self.assertEqual(limited.status_code, 503)
+            self.assertEqual(limited.headers['Retry-After'], '18')
 
     def test_start_brief_uses_verified_repo_paths_and_defers_when_evidence_is_missing(self):
         base = '/repos/owner/repo'
