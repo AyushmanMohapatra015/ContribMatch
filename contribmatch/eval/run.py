@@ -28,12 +28,17 @@ def retrieval_diagnostics(profile, labels):
 
 def evaluate(data,split):
     reports=[]
+    global_pool = data.get('kind') == 'global_fixed_pool'
     for profile in data['profiles']:
         if profile['split']!=split:
             continue
         labels={item['id']:item['label'] for item in profile['candidates']}
         if any(value is None for value in labels.values()):
             raise ValueError(f"Missing human judgments for {profile['name']}; no metrics reported")
+        if global_pool and any(item.get('judgment', {}).get('source') != 'human'
+                               or not item.get('judgment', {}).get('rater_id', '').strip()
+                               for item in profile['candidates']):
+            raise ValueError(f"Independent human judgments are required for {profile['name']}; no metrics reported")
         scores={name:metrics(order,labels) for name,order in profile['rankings'].items()}
         random_scores=[metrics(order,labels) for order in profile['random_orders']]
         scores['random']={key:statistics.mean(result[key] for result in random_scores) for key in random_scores[0]}
@@ -48,6 +53,9 @@ def evaluate(data,split):
             row['fixed_pool_precision_at_5'] = {name:sum(labels[key]>=2 for key in order[:5])/5
                                                for name,order in profile['rankings'].items()}
             row['retrieval_evaluation'] = retrieval_diagnostics(profile,labels)
+        if global_pool:
+            row['candidate_count'] = len(labels)
+            row['discovery'] = profile['discovery']
         reports.append(row)
     if not reports:
         raise ValueError('No profiles in requested split')
@@ -65,6 +73,10 @@ def evaluate(data,split):
                        'sampling':data['sampling'],'excluded_bundles':data['excluded_bundles'],
                        'retrieval_limitation':'Conditional unseen precision excludes previously sampled pairs; '
                        'not full-corpus precision or recall. Unjudged original top-ten items leave precision null.'})
+    if global_pool:
+        report['limitation'] = ('Same-pool comparison within one GitHub result page per profile. '
+                                'Does not measure global retrieval recall or student outcomes.')
+        report['capture'] = {'created_at': data['created_at'], 'model': data['model']}
     return report
 
 
