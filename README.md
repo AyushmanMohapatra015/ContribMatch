@@ -32,6 +32,13 @@ selected freshness, assignment, and beginner-label filters. The combined
 batch still ranks up to 30 issues. See the [product roadmap](planning/NEXT_ROADMAP.md)
 for upcoming work.
 
+The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
+`GET /api/v1/search/global/start`) include a sourced `brief`. Testing and
+documentation issues can receive a suggested first step, a setup reference,
+and a verified root directory when available. A closed issue, existing work,
+or uncertain timeline changes the suggested action. The brief is exposed
+through the API.
+
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode
 to keep search terms on the server or to search while GitHub is unavailable.
