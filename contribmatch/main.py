@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from contribmatch.api import admin, search, profiles, recommend, agent, ui
+from contribmatch.api import admin, search, profiles, recommend, agent, contributions, ui
 from contribmatch.agent.provider import get_chat_model
 from contribmatch.agent.budget import BudgetLedger
 from contribmatch.agent.tools import AgentTools
@@ -84,6 +84,7 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
     app.include_router(profiles.router, prefix='/api/v1', tags=['profiles'])
     app.include_router(recommend.router, prefix='/api/v1', tags=['recommendations'])
     app.include_router(agent.router, prefix='/api/v1', tags=['agent'])
+    app.include_router(contributions.router, prefix='/api/v1', tags=['contributions'])
     app.include_router(ui.router)
     app.mount('/static', StaticFiles(directory=str(files('contribmatch').joinpath('static'))), name='static')
 

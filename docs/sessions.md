@@ -32,6 +32,24 @@ spending controls and hosted release verification are complete.
   Cookies are bearer credentials: don't share them. Browser cookie deletion/secret
   rotation can make profiles inaccessible; there is no account recovery yet.
 
+## Contribution progress API
+
+Students can revisit issue and pull request links in the same browser while their
+anonymous session is active. Links from any GitHub repository can be recorded
+without indexing the repository. The API stores the link and the student's own
+status without contacting GitHub. The current website still uses its existing
+temporary shortlist.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/contributions` | The session's entries, most recently updated first. |
+| `POST /api/v1/contributions` | Takes `url` and `status` (`saved`, `in_progress`, or `submitted`). Saving the same link updates its entry. Each response includes `source: self_reported`. |
+| `DELETE /api/v1/contributions/{entry_id}` | Removes an entry in the current session. |
+
+The API accepts up to 50 entries per session. Session expiry and reset remove
+these entries along with the session. Schema v6 adds the progress table and keeps
+existing session records.
+
 ## Configuration and local behavior
 
 Without SESSION_SECRET, local development generates an ephemeral secret per app

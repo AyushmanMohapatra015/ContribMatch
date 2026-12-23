@@ -1,0 +1,109 @@
+from contextlib import closing
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from contribmatch.config import Settings
+from contribmatch.database import SCHEMA_VERSION, connect
+from contribmatch.main import create_app
+from contribmatch.sessions import COOKIE, IDLE_SECONDS
+
+PATH = '/api/v1/contributions'
+ISSUE_URL = 'https://github.com/A-Library/An.Example/issues/42'
+PULL_URL = 'https://github.com/another-org/another-repo/pull/43'
+
+
+class ContributionTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(directory) / 'contributions.db'
+        self.settings = Settings(database_path=self.path, _env_file=None,
+                                 session_secret='contribution-test-secret-for-restart')
+
+    def save(self, client, url=ISSUE_URL, status='saved'):
+        response = client.post(PATH, json={'url': url, 'status': status})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        return response.json()
+
+    def test_can_resume_after_restart_and_retry_without_duplicates(self):
+        with TestClient(create_app(self.settings)) as first:
+            issue = self.save(first, ISSUE_URL + '/?tab=overview#issuecomment-123')
+            self.assertEqual(issue['url'], ISSUE_URL)
+            self.assertEqual(issue['source'], 'self_reported')
+            self.assertEqual(self.save(first, ISSUE_URL.lower()), issue)
+            pull = self.save(first, PULL_URL, 'submitted')
+            cookie = first.cookies.get(COOKIE)
+
+        with TestClient(create_app(self.settings), cookies={COOKIE: cookie}) as resumed:
+            response = resumed.get(PATH)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertEqual(response.json(), [pull, issue])
+            updated = self.save(resumed, ISSUE_URL.lower(), 'in_progress')
+            self.assertEqual(updated['id'], issue['id'])
+            self.assertEqual(updated['status'], 'in_progress')
+            self.assertEqual(resumed.get(PATH).json(), [updated, pull])
+            self.assertEqual(resumed.delete(f"{PATH}/{issue['id']}").status_code, 204)
+            self.assertEqual(resumed.get(PATH).json(), [pull])
+
+    def test_owner_isolation_and_session_cleanup(self):
+        app = create_app(self.settings)
+        with TestClient(app) as owner:
+            entry = self.save(owner)
+            with TestClient(app) as visitor:
+                self.assertEqual(visitor.get(PATH).json(), [])
+                self.assertEqual(visitor.delete(f"{PATH}/{entry['id']}").status_code, 404)
+                self.assertNotEqual(self.save(visitor)['id'], entry['id'])
+                cross_site = owner.post(PATH, json={'url': PULL_URL, 'status': 'saved'},
+                                        headers={'Origin': 'https://other.example'})
+                self.assertEqual(cross_site.status_code, 403)
+                self.assertEqual(owner.get(PATH).json(), [entry])
+                self.assertEqual(owner.post('/api/v1/session/reset').status_code, 204)
+                self.assertEqual(owner.get(PATH).json(), [])
+                self.assertEqual(len(visitor.get(PATH).json()), 1)
+                now = app.state.sessions.clock()
+                app.state.sessions.clock = lambda: now + IDLE_SECONDS + 5
+                self.assertEqual(visitor.get(PATH).status_code, 401)
+                self.assertEqual(visitor.get(PATH).json(), [])
+
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM contributions').fetchone()[0], 0)
+
+    def test_validates_links_and_bounds_creations_without_blocking_updates(self):
+        with TestClient(create_app(self.settings)) as client, patch(
+            'contribmatch.api.contributions.MAX_CONTRIBUTIONS', 1
+        ):
+            for url in ('https://github.com.evil.example/owner/repo/issues/1',
+                        'https://github.com/owner/../issues/1',
+                        'https://github.com/owner/repo/pull/2/files',
+                        'https://github.com/owner/repo',
+                        'https://github.com@other.example/owner/repo/issues/1'):
+                with self.subTest(url=url):
+                    self.assertEqual(client.post(PATH, json={'url': url, 'status': 'saved'}).status_code, 422)
+            self.assertEqual(client.post(PATH, json={'url': ISSUE_URL, 'status': 'merged'}).status_code, 422)
+            issue = self.save(client)
+            self.assertEqual(client.post(PATH, json={'url': PULL_URL, 'status': 'saved'}).status_code, 409)
+            self.assertEqual(self.save(client, ISSUE_URL, 'in_progress')['id'], issue['id'])
+            self.assertEqual(client.delete(f"{PATH}/{issue['id']}").status_code, 204)
+            self.save(client, PULL_URL)
+
+    def test_v5_database_can_add_progress_without_invalidating_sessions(self):
+        with TestClient(create_app(self.settings)) as client:
+            self.assertEqual(client.get(PATH).status_code, 200)
+            cookie = client.cookies.get(COOKIE)
+            owner_id = cookie.partition('.')[0]
+        with closing(connect(self.path)) as db:
+            db.executescript('DROP TABLE contributions; PRAGMA user_version=5;')
+
+        with TestClient(create_app(self.settings), cookies={COOKIE: cookie}) as upgraded:
+            entry = self.save(upgraded)
+
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+            row = db.execute('SELECT owner_session_id FROM contributions WHERE id=?', (entry['id'],)).fetchone()
+            self.assertEqual(row[0], owner_id)
