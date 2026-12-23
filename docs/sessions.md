@@ -44,7 +44,13 @@ temporary shortlist.
 | --- | --- |
 | `GET /api/v1/contributions` | The session's entries, most recently updated first. |
 | `POST /api/v1/contributions` | Takes `url` and `status` (`saved`, `in_progress`, or `submitted`). Saving the same link updates its entry. Each response includes `source: self_reported`. |
+| `POST /api/v1/contributions/export` | Takes `entry_ids` from the current session and returns a copyable plain-text shortlist with GitHub URLs and self-reported statuses. |
 | `DELETE /api/v1/contributions/{entry_id}` | Removes an entry in the current session. |
+
+Select one or more entries to prepare a shortlist for a mentor. The API returns
+the text to the current session so the student can choose where to share it.
+If any selected entry was removed or belongs to another session, the export
+returns `404`.
 
 The API accepts up to 50 entries per session. Session expiry and reset remove
 these entries along with the session. Schema v6 adds the progress table and keeps

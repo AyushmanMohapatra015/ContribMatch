@@ -73,6 +73,34 @@ class ContributionTests(unittest.TestCase):
         with closing(connect(self.path)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM contributions').fetchone()[0], 0)
 
+    def test_export_includes_only_selected_links_in_requested_order(self):
+        with TestClient(create_app(self.settings)) as client:
+            issue = self.save(client, ISSUE_URL + '?tab=overview#issuecomment-123', 'in_progress')
+            pull = self.save(client, PULL_URL, 'submitted')
+            omitted = self.save(client, 'https://github.com/example/other/issues/99')
+            response = client.post(f'{PATH}/export', json={'entry_ids': [issue['id'], pull['id'], issue['id']]})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['content-type'], 'text/plain; charset=utf-8')
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertEqual(response.text, 'My contribution shortlist\nProgress is self-reported.\n\n'
+                                           f'- In progress | {ISSUE_URL}\n- Submitted | {PULL_URL}\n')
+            self.assertEqual(len(client.get(PATH).json()), 3)
+            self.assertEqual(client.post(f'{PATH}/export', json={'entry_ids': []}).status_code, 422)
+            self.assertEqual(client.delete(f"{PATH}/{omitted['id']}").status_code, 204)
+            missing = client.post(f'{PATH}/export', json={'entry_ids': [issue['id'], omitted['id']]})
+            self.assertEqual(missing.status_code, 404)
+            self.assertNotIn(ISSUE_URL, missing.text)
+
+    def test_export_refuses_another_sessions_entry(self):
+        with TestClient(create_app(self.settings)) as client:
+            other = self.save(client)
+            client.cookies.clear()
+            own = self.save(client, PULL_URL)
+            response = client.post(f'{PATH}/export', json={'entry_ids': [own['id'], other['id']]})
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn(ISSUE_URL, response.text)
+            self.assertNotIn(PULL_URL, response.text)
+
     def test_validates_links_and_bounds_creations_without_blocking_updates(self):
         with TestClient(create_app(self.settings)) as client, patch(
             'contribmatch.api.contributions.MAX_CONTRIBUTIONS', 1

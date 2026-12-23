@@ -2,11 +2,12 @@
 from contextlib import closing
 from datetime import UTC, datetime
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from contribmatch.database import connect
 from contribmatch.sessions import session_id
@@ -19,6 +20,8 @@ GITHUB_LINK = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 Progress = Literal['saved', 'in_progress', 'submitted']
+STATUS_LABELS = {'saved': 'Saved', 'in_progress': 'In progress', 'submitted': 'Submitted'}
+EntryId = Annotated[str, StringConstraints(pattern=r'^[0-9a-f]{32}$')]
 
 
 class ContributionUpdate(BaseModel):
@@ -41,8 +44,11 @@ class Contribution(ContributionUpdate):
     source: Literal['self_reported'] = 'self_reported'
 
 
-@router.get('')
-def list_contributions(request: Request) -> list[Contribution]:
+class ShortlistExport(BaseModel):
+    entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_CONTRIBUTIONS)
+
+
+def _session_contributions(request: Request) -> list[Contribution]:
     with closing(connect(request.app.state.settings.database_path)) as db:
         rows = db.execute(
             'SELECT id, url, status, updated_at FROM contributions '
@@ -50,6 +56,23 @@ def list_contributions(request: Request) -> list[Contribution]:
             (session_id(request),),
         ).fetchall()
     return [Contribution.model_validate(dict(row)) for row in rows]
+
+
+@router.get('')
+def list_contributions(request: Request) -> list[Contribution]:
+    return _session_contributions(request)
+
+
+@router.post('/export', response_class=PlainTextResponse)
+def export_shortlist(request: Request, payload: ShortlistExport) -> str:
+    entries = {entry.id: entry for entry in _session_contributions(request)}
+    lines = ['My contribution shortlist', 'Progress is self-reported.', '']
+    for entry_id in dict.fromkeys(payload.entry_ids):
+        entry = entries.get(entry_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail='Contribution not found')
+        lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
+    return '\n'.join(lines) + '\n'
 
 
 @router.post('')
