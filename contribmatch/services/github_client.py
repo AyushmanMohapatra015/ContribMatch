@@ -24,6 +24,20 @@ class GitHubRateLimitError(GitHubError):
         super().__init__(f'GitHub rate limit reached; retry after {math.ceil(retry_after)} seconds')
 
 
+class GitHubSearchCooldown:
+    """Share the anonymous issue-search retry deadline within one worker."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.blocked_until = 0.0
+
+    def remaining(self) -> float:
+        return max(0.0, self.blocked_until - self.clock())
+
+    def block(self, retry_after: float) -> None:
+        self.blocked_until = max(self.blocked_until, self.clock() + max(1.0, retry_after))
+
+
 def _component(value: str) -> str:
     if not re.fullmatch(r'[A-Za-z0-9_.-]+', value) or value in ('.', '..'):
         raise ValueError('Invalid GitHub owner, repository, or username')

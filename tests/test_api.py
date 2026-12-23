@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import sqlite3
 
 import httpx
@@ -201,14 +201,38 @@ class APITests(unittest.TestCase):
             self.assertEqual(self.client.get('/api/v1/health').json()['issues_count'], 1)
             self.assertEqual(self.client.get(url, params=dict(q='docs', page=101)).status_code, 422)
 
-    def test_global_rate_limit_does_not_silently_replace_results(self):
-        def client(**options):
-            return GitHubClient(transport=httpx.MockTransport(lambda _: httpx.Response(429)), **options)
+    def test_global_rate_limit_pauses_search_and_recommendation_until_retry_window_ends(self):
+        now = 100.0
+        self.client.app.state.github_search_cooldown.clock = lambda: now
+        upstream = Mock(side_effect=[
+            httpx.Response(429, headers={'Retry-After': '12'}),
+            httpx.Response(200, json={'items': [], 'total_count': 0}),
+        ])
 
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(upstream), **options)
+
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python'}).json()
         with patch('contribmatch.api.search.GitHubClient', side_effect=client):
             response = self.client.get('/api/v1/search/global?q=docs')
             self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.headers['Retry-After'], '12')
             self.assertIn('local search', response.json()['detail'])
+            self.assertNotIn('results', response.json())
+
+            now += 5
+            for path in ('/api/v1/search/global?q=testing', f"/api/v1/recommend/{profile['id']}/global"):
+                skipped = self.client.get(path)
+                self.assertEqual(skipped.status_code, 503)
+                self.assertEqual(skipped.headers['Retry-After'], '7')
+            self.assertEqual(self.client.get('/api/v1/search?q=testing&mode=keyword').status_code, 200)
+            upstream.assert_called_once()
+
+            now += 7
+            resumed = self.client.get('/api/v1/search/global?q=testing')
+            self.assertEqual(resumed.status_code, 200)
+            self.assertEqual(resumed.json()['results'], [])
+            self.assertEqual(upstream.call_count, 2)
 
     def test_global_matches_private_profile_and_ranked_public_candidates(self):
         observe = self.enterContext(patch('contribmatch.services.repository_health.observe', return_value={

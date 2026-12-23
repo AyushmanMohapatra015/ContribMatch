@@ -48,7 +48,8 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
     async def fetch(search_topic, search_language, page_size):
         async def load():
             return await public_candidates(search_topic, 1, search_language, max_age_days,
-                                           unassigned_only, good_first_issue_only, per_page=page_size)
+                                           unassigned_only, good_first_issue_only, per_page=page_size,
+                                           cooldown=state.github_search_cooldown)
 
         if not search_language or search_language in LANGUAGES.values():
             key = (search_topic, search_language, max_age_days, unassigned_only, good_first_issue_only, page_size)
