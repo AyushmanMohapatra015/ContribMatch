@@ -17,6 +17,9 @@ to GitHub anonymously and displays open public issues in GitHub search order.
 Try `documentation` with Python, Unassigned only and Good first issue label only.
 Results can be saved in the tab and checked again without importing a repository.
 GitHub rate limits apply. The browser shows up to 100 pages of 10 issues per query.
+When GitHub rate-limits issue discovery, global search and uncached global matches
+share the retry window within one server process. The API returns `Retry-After`,
+and local search remains available.
 
 **Find global matches** uses a recognized language and topic from your skills,
 or a public repository language, plus selected filters. A language filter

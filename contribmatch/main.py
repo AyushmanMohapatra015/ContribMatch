@@ -20,6 +20,7 @@ from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
 from contribmatch.services.embeddings import EmbeddingService
 from contribmatch.services.github_cache import GitHubReadCache
+from contribmatch.services.github_client import GitHubSearchCooldown
 from contribmatch.sessions import SessionStore, RateLimiter, session_boundary
 
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
             lambda: get_chat_model(config.llm_provider, config.llm_model))
         app.state.agent_tools = AgentTools(config.database_path, app.state.encoder, lock=app.state.search_lock)
         app.state.candidate_cache = GitHubReadCache(ttl=90)
+        app.state.github_search_cooldown = GitHubSearchCooldown()
         app.state.repository_health_cache = GitHubReadCache(ttl=900)
         try:
             yield

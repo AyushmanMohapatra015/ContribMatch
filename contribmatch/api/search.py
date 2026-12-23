@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -47,18 +48,25 @@ def workshops(request: Request):
 
 
 @router.get('/search/global')
-async def global_search(q: str = Query(min_length=1, max_length=256),
+async def global_search(request: Request, q: str = Query(min_length=1, max_length=256),
                         page: int = Query(1, ge=1, le=100),
                         language: str = Query('', max_length=60, pattern=r'^[\w .+#-]*$'),
                         max_age_days: int | None = Query(None, ge=1, le=365),
                         unassigned_only: bool = False, good_first_issue_only: bool = False):
     if not q.strip():
         raise HTTPException(422, 'Enter a GitHub search term.')
-    return await public_candidates(q, page, language, max_age_days, unassigned_only, good_first_issue_only)
+    return await public_candidates(q, page, language, max_age_days, unassigned_only, good_first_issue_only,
+                                   cooldown=request.app.state.github_search_cooldown)
+
+
+def _search_rate_limited(retry_after: float) -> HTTPException:
+    seconds = max(1, math.ceil(retry_after))
+    return HTTPException(503, f'GitHub rate limit reached; retry after {seconds} seconds. Try local search meanwhile.',
+                         headers={'Retry-After': str(seconds)})
 
 
 async def public_candidates(q, page, language, max_age_days, unassigned_only, good_first_issue_only,
-                            *, per_page=10):
+                            *, per_page=10, cooldown=None):
     terms = ['is:issue', 'is:open', 'archived:false', q.strip()]
     if language.strip():
         terms.append(f'language:"{language.strip()}"')
@@ -69,11 +77,17 @@ async def public_candidates(q, page, language, max_age_days, unassigned_only, go
         terms.append('no:assignee')
     if good_first_issue_only:
         terms.append('label:"good first issue"')
+    if cooldown is not None and (remaining := cooldown.remaining()) > 0:
+        raise _search_rate_limited(remaining)
     try:
         async with GitHubClient(token='', max_retries=0) as client:
             return await client.search_public_issues(' '.join(terms), page, per_page)
     except GitHubRateLimitError as exc:
-        raise HTTPException(503, f'{exc}. Try local search meanwhile.') from None
+        retry_after = exc.retry_after
+        if cooldown is not None:
+            cooldown.block(retry_after)
+            retry_after = cooldown.remaining()
+        raise _search_rate_limited(retry_after) from None
     except (GitHubError, ValueError):
         raise HTTPException(502, 'GitHub search failed. Simplify your query or try local search.') from None
 
