@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from contribmatch.services.profile import get_profile
 from contribmatch.services.search import SearchService
 from contribmatch.services.filters import IssueFilters
+from contribmatch.services.difficulty import assess_difficulty
 
 SCORE_WEIGHTS = {'cosine': .45, 'skill_overlap': .25, 'difficulty_match': .15,
                  'recency': .10, 'engagement': .05}
@@ -69,9 +70,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
         if row['language']:
             requirements.add(row['language'].lower())
         overlap = len(skills & requirements) / len(skills | requirements) if skills | requirements else 0
-        easy = any(label.lower() == 'good first issue' for label in labels)
-        difficulty = 'beginner' if easy else 'unknown'
-        difficulty_score = (1.0 if profile['experience_level'] == 'beginner' else 0.7) if easy else 0.5
+        difficulty, difficulty_score, difficulty_evidence = assess_difficulty(labels, profile['experience_level'])
         updated = datetime.fromisoformat(row['updated_at'].replace('Z', '+00:00'))
         age = max(0, (now-updated).total_seconds()/86400)
         recency = math.exp(-math.log(2)*age/30)
@@ -89,8 +88,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
             evidence.append(f"Matching language or labels: {', '.join(sorted(skills & requirements))}.")
         if not evidence:
             evidence.append('No exact skill match in the title, repository language or labels. Review the issue description for fit.')
-        evidence.append('The project labels this a good first issue. Check the setup instructions before starting.'
-                        if easy else 'Difficulty is unknown. Check the expected change and ask about prerequisites.')
+        evidence.append(difficulty_evidence)
         results.append({'issue_id': row['id'], 'repo': row['full_name'], 'number': row['number'],
                         'title': row['title'], 'html_url': row['html_url'], 'labels': labels,
                         'indexed_at': row['indexed_at'],

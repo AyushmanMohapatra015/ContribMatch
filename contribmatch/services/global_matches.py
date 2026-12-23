@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 
 from contribmatch.services.embeddings import normalize
+from contribmatch.services.difficulty import assess_difficulty
 from contribmatch.services.recommend import SCORE_WEIGHTS, is_meta_issue
 
 
@@ -69,8 +70,7 @@ def rank_public(profile, items, encoder, language, now=None):
     for item, text, vector in zip(candidates, texts, vectors[1:], strict=True):
         similarity = sum(a*b for a, b in zip(user, normalize(vector)))
         matches = sorted(skills.intersection(tokens(text)))
-        easy = any(label.lower() == 'good first issue' for label in item['labels'])
-        beginner = profile['experience_level'] == 'beginner'
+        difficulty, difficulty_fit, difficulty_evidence = assess_difficulty(item['labels'], profile['experience_level'])
         try:
             updated = datetime.fromisoformat(item['updated_at'].replace('Z', '+00:00'))
             age = max(0, (now - updated).total_seconds()/86400)
@@ -79,15 +79,15 @@ def rank_public(profile, items, encoder, language, now=None):
             recency = 0
         components = dict(cosine=max(0, min(1, similarity)),
                           skill_overlap=min(1, len(matches)/max(1, min(len(skills), 3))),
-                          difficulty_match=(1 if beginner else .7) if easy else .5,
+                          difficulty_match=difficulty_fit,
                           recency=recency,
                           engagement=(.5 + .1*min(item['comments_count'], 5))/(1+item['assignee_count']))
         evidence = ['Issue mentions ' + ', '.join(matches[:5]) + '.' if matches else
                     'No exact skill found in the title, labels or excerpt. Review the description for fit.',
-                    'Labeled good first issue.' if easy else 'Difficulty unknown.']
+                    difficulty_evidence]
         if item['assignee_count']:
             evidence.append('Already assigned. Ask before joining.')
-        ranked.append(dict(item, language=language, difficulty='beginner' if easy else 'unknown',
+        ranked.append(dict(item, language=language, difficulty=difficulty,
                            explanation=' '.join(evidence), score_components=components,
                            score_weights=SCORE_WEIGHTS,
                            match_score=sum(components[k]*w for k, w in SCORE_WEIGHTS.items())))
