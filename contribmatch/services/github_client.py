@@ -184,8 +184,44 @@ class GitHubClient:
     async def _object(self, path: str) -> dict:
         return self._json(await self._request(path), dict)
 
+    async def search_public_issues(self, query: str, page: int, per_page=10) -> dict:
+        response = await self._request('/search/issues', params={
+            'q': query, 'page': page, 'per_page': per_page,
+        }, max_bytes=4_000_000, allow_redirects=False)
+        data = self._json(response, dict)
+        if not isinstance(data.get('items'), list) or type(data.get('total_count')) is not int:
+            raise GitHubError('Unexpected GitHub search response')
+        results = []
+        for item in data['items']:
+            if not isinstance(item, dict) or item.get('state') != 'open' or 'pull_request' in item:
+                continue
+            match = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9]\d*)',
+                                 str(item.get('html_url')), re.ASCII)
+            if not match or type(item.get('id')) is not int or not isinstance(item.get('title'), str):
+                continue
+            results.append(dict(github_id=item['id'], repo=_repository(match[1]), number=int(match[2]),
+                                html_url=item['html_url'], title=item['title'],
+                                updated_at=item.get('updated_at'), comments_count=item.get('comments', 0),
+                                snippet=' '.join(str(item.get('body') or '')[:600].split())[:250],
+                                labels=[label['name'] for label in item.get('labels') or []
+                                        if isinstance(label, dict) and isinstance(label.get('name'), str)],
+                                assignee_count=len(item.get('assignees') or [])))
+        return dict(results=results, has_more=page * per_page < min(1000, data['total_count']),
+                    incomplete=bool(data.get('incomplete_results')))
+
     async def get_repository(self, repo: str) -> dict:
         return await self._object(f'/repos/{_repository(repo)}')
+
+    async def recent_repository_issues(self, repo: str) -> list:
+        response = await self._request(f'/repos/{_repository(repo)}/issues', params={
+            'state': 'all', 'sort': 'created', 'direction': 'desc', 'per_page': 12,
+        }, max_bytes=1_000_000, allow_redirects=False)
+        return self._json(response, list)
+
+    async def first_issue_comments(self, repo: str, number: int) -> tuple[list, bool]:
+        response = await self._request(f'/repos/{_repository(repo)}/issues/{number}/comments',
+                                       params={'per_page': 20}, max_bytes=1_000_000, allow_redirects=False)
+        return self._json(response, list), 'next' not in response.links
 
     async def get_user(self, username: str) -> dict:
         return await self._object(f'/users/{_component(username)}')
@@ -194,6 +230,16 @@ class GitHubClient:
         if issue_number < 1:
             raise ValueError('Issue number must be positive')
         return await self._object(f'/repos/{_repository(repo)}/issues/{issue_number}')
+
+    async def contribution_guide_url(self, repo: str) -> str | None:
+        repo = _repository(repo)
+        community = await self._object(f'/repos/{repo}/community/profile')
+        files = community.get('files')
+        guide = files.get('contributing') if isinstance(files, dict) else None
+        url = guide.get('html_url') if isinstance(guide, dict) else None
+        if isinstance(url, str) and url.lower().startswith(f'https://github.com/{repo.lower()}/blob/'):
+            return url
+        return None
 
     async def get_repo_context(self, repo: str, path: str = '') -> dict:
         """Read at most 4 KiB of public root listing or contribution guidance."""

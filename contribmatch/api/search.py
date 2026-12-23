@@ -1,15 +1,122 @@
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from contribmatch.database import connect
+from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
+from starlette.concurrency import run_in_threadpool
 from contribmatch.models.schemas import SearchResponse, SearchResult
 from contribmatch.services.search import SearchService
 from contribmatch.services.filters import IssueFilters, discovery_filters, freshness
 
 router = APIRouter()
+
+
+@router.get('/workshops')
+def workshops(request: Request):
+    db = connect(request.app.state.settings.database_path)
+    try:
+        rows = db.execute("""SELECT DISTINCT r.full_name, r.language FROM repositories r
+            JOIN issues i ON i.repo_id=r.id WHERE i.state='open' AND i.is_pull_request=0
+            ORDER BY r.full_name COLLATE NOCASE""").fetchall()
+    finally:
+        db.close()
+    tracks = {
+        'Python tools and testing': ['pytest-dev/pytest', 'astral-sh/ruff', 'pallets/click'],
+        'Web APIs and HTTP': ['fastapi/fastapi', 'pallets/flask', 'encode/httpx', 'psf/requests',
+                              'gin-gonic/gin', 'dotnet/aspnetcore', 'spring-projects/spring-boot'],
+        'Editors and developer tools': ['microsoft/vscode', 'vitejs/vite', 'microsoft/TypeScript',
+                                        'rust-lang/rust-analyzer'],
+    }
+    available = {row['full_name'].lower(): row['full_name'] for row in rows}
+    collections = {}
+    for name, repos in tracks.items():
+        members = [available[repo.lower()] for repo in repos if repo.lower() in available]
+        if members:
+            collections[name] = members
+    for row in rows:
+        if row['language']:
+            collections.setdefault(f"{row['language']} projects", []).append(row['full_name'])
+    return {'collections': collections, 'repositories': list(available.values())}
+
+
+@router.get('/search/global')
+async def global_search(q: str = Query(min_length=1, max_length=256),
+                        page: int = Query(1, ge=1, le=100),
+                        language: str = Query('', max_length=60, pattern=r'^[\w .+#-]*$'),
+                        max_age_days: int | None = Query(None, ge=1, le=365),
+                        unassigned_only: bool = False, good_first_issue_only: bool = False):
+    if not q.strip():
+        raise HTTPException(422, 'Enter a GitHub search term.')
+    return await public_candidates(q, page, language, max_age_days, unassigned_only, good_first_issue_only)
+
+
+async def public_candidates(q, page, language, max_age_days, unassigned_only, good_first_issue_only,
+                            *, per_page=10):
+    terms = ['is:issue', 'is:open', 'archived:false', q.strip()]
+    if language.strip():
+        terms.append(f'language:"{language.strip()}"')
+    if max_age_days:
+        since = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+        terms.append(f'updated:>={since.date()}')
+    if unassigned_only:
+        terms.append('no:assignee')
+    if good_first_issue_only:
+        terms.append('label:"good first issue"')
+    try:
+        async with GitHubClient(token='', max_retries=0) as client:
+            return await client.search_public_issues(' '.join(terms), page, per_page)
+    except GitHubRateLimitError as exc:
+        raise HTTPException(503, f'{exc}. Try local search meanwhile.') from None
+    except (GitHubError, ValueError):
+        raise HTTPException(502, 'GitHub search failed. Simplify your query or try local search.') from None
+
+
+@router.get('/search/global/start')
+async def global_start(repo: str = Query(max_length=200, pattern=r'^[\w.-]+/[\w.-]+$'),
+                       number: int = Query(gt=0, le=2**53-1),
+                       github_id: int = Query(gt=0, le=2**53-1)):
+    return await check_issue(repo, number, github_id)
+
+
+@router.get('/search/{issue_id}/start')
+async def start_issue(request: Request, issue_id: int):
+    def lookup():
+        db = connect(request.app.state.settings.database_path)
+        try:
+            return db.execute('''SELECT r.full_name,i.number,i.github_id FROM issues i
+                JOIN repositories r ON r.id=i.repo_id
+                WHERE i.id=? AND i.is_pull_request=0''', (issue_id,)).fetchone()
+        finally:
+            db.close()
+
+    if not 0 < issue_id < 2**63:
+        raise HTTPException(404, 'Issue not found')
+    row = await run_in_threadpool(lookup)
+    if row is None:
+        raise HTTPException(404, 'Issue not found')
+    return await check_issue(row['full_name'], row['number'], row['github_id'])
+
+
+async def check_issue(repo, number, github_id):
+    async with GitHubClient(token='', max_retries=0) as client:
+        try:
+            issue = await client.get_issue(repo, number)
+        except GitHubRateLimitError:
+            raise HTTPException(503, 'GitHub request limit reached. Check the issue directly.') from None
+        except (GitHubError, ValueError):
+            raise HTTPException(502, 'Could not refresh this issue. Check GitHub directly.') from None
+        if (issue.get('id') != github_id or issue.get('state') not in ('open', 'closed')
+                or not isinstance(issue.get('assignees'), list) or 'pull_request' in issue):
+            raise HTTPException(502, 'Could not verify the issue. Check GitHub directly.')
+        try:
+            guide = await client.contribution_guide_url(repo)
+        except GitHubError:
+            guide = None
+    return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide}
 
 
 @router.get('/search', response_model=SearchResponse)

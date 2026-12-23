@@ -12,6 +12,24 @@ hosting remain pending. See the [release checklist](docs/final-acceptance-checkl
 
 ## How it works
 
+**Global GitHub** is the default browser search. It sends the query and filters
+to GitHub anonymously and displays open public issues in GitHub search order.
+Try `documentation` with Python, Unassigned only and Good first issue label only.
+Results can be saved in the tab and checked again without importing a repository.
+GitHub rate limits apply. The browser shows up to 100 pages of 10 issues per query.
+
+**Find global matches** uses a recognized language and topic from your skills,
+or a public repository language, plus selected filters. A language filter
+overrides the inferred language. Without a recognized term, discovery uses
+the good first issue or help wanted label. The server sends these search terms
+to GitHub anonymously and ranks up to 30 candidates locally using semantic
+similarity, skill mentions, experience, recency and engagement. Your free-form
+skills text is not sent to GitHub. Paging reuses the ranked batch.
+
+**Local search** works against the downloaded snapshot. “Find my matches”,
+workshop collections and assistant analysis use this index. Choose a local mode
+to keep search terms on the server or to search while GitHub is unavailable.
+
 GitHub issues -> SQLite FTS5 + local MiniLM vectors -> reciprocal rank fusion
 -> heuristic developer-aware ranking -> optional tool-grounded explanations.
 This is a retrieval-augmented application: the agent can retrieve issue evidence

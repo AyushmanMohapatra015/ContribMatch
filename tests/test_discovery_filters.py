@@ -58,6 +58,17 @@ class DiscoveryFiltersTests(unittest.TestCase):
         self.assertEqual(SearchService(self.db, Encoder()).search('python testing',
             filters=filters, now=self.now), [])
 
+    def test_workshop_collections_filter_before_ranking(self):
+        collections = self.client.get('/api/v1/workshops').json()['collections']
+        self.assertEqual(collections['Rust projects'], ['owner/rust'])
+        for mode in ('keyword', 'hybrid', 'semantic'):
+            response = self.client.get('/api/v1/search', params={
+                'q': 'python testing', 'mode': mode, 'repositories': 'owner/rust,owner/missing'})
+            self.assertEqual([item['repo'] for item in response.json()['results']], ['owner/rust'] * 2)
+        response = self.client.get(f'/api/v1/recommend/{self.profile_id}', params={
+            'repositories': 'owner/rust', 'good_first_issue_only': True})
+        self.assertEqual([item['repo'] for item in response.json()['recommendations']], ['owner/rust'])
+
     def test_search_api_filters_and_stable_pagination(self):
         query = {'q':'python testing','mode':'keyword','limit':10}
         first = self.client.get('/api/v1/search', params=query).json()

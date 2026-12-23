@@ -1,11 +1,13 @@
 """Shared parameterized snapshot filters for discovery and recommendations."""
 from datetime import datetime, timedelta, timezone
+import json
 
 from pydantic import BaseModel, Field, field_validator
 from fastapi import Query
 
 
 class IssueFilters(BaseModel):
+    repositories: str | None = Field(default=None, max_length=3000)
     language: str | None = Field(default=None, max_length=60)
     max_age_days: int | None = Field(default=None, ge=1, le=3650)
     unassigned_only: bool = False
@@ -18,11 +20,14 @@ class IssueFilters(BaseModel):
 
     @property
     def active(self):
-        return bool(self.language or self.max_age_days or self.unassigned_only or self.good_first_issue_only)
+        return bool(self.repositories or self.language or self.max_age_days or self.unassigned_only or self.good_first_issue_only)
 
     def sql(self, now=None):
         clauses = ["i.state='open'", 'i.is_pull_request=0']
         params = {}
+        if self.repositories:
+            clauses.append('r.full_name COLLATE NOCASE IN (SELECT value FROM json_each(:repositories))')
+            params['repositories'] = json.dumps(self.repositories.split(','))
         if self.language:
             clauses.append('r.language=:language COLLATE NOCASE')
             params['language'] = self.language
@@ -38,9 +43,10 @@ class IssueFilters(BaseModel):
 
 
 def discovery_filters(language: str | None = Query(default=None, max_length=60),
+                      repositories: str | None = Query(default=None, max_length=3000),
                       max_age_days: int | None = Query(default=None, ge=1, le=3650),
                       unassigned_only: bool = False, good_first_issue_only: bool = False):
-    return IssueFilters(language=language, max_age_days=max_age_days,
+    return IssueFilters(language=language, repositories=repositories, max_age_days=max_age_days,
                         unassigned_only=unassigned_only, good_first_issue_only=good_first_issue_only)
 
 
