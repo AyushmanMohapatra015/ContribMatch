@@ -156,7 +156,7 @@ class APITests(unittest.TestCase):
             self.assertIn('local search', response.json()['detail'])
 
     def test_global_matches_private_profile_and_ranked_public_candidates(self):
-        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value={
+        observe = self.enterContext(patch('contribmatch.services.repository_health.observe', return_value={
             'recent_push': True, 'sampled_issues': 2, 'replied_within_week': 1}))
         profile = self.client.post('/api/v1/profiles', json={
             'manual_skills': 'Python, pytest, private-note', 'experience_level': 'beginner'}).json()
@@ -197,6 +197,17 @@ class APITests(unittest.TestCase):
                 value * items[0]['score_weights'][key] for key, value in items[0]['score_components'].items()))
             self.assertNotIn('private-note', response.text)
             self.assertEqual(self.client.get('/api/v1/health').json()['issues_count'], 1)
+            self.client.cookies = {}
+            self.assertEqual(self.client.get(path, params={'unassigned_only': True}).status_code, 404)
+            other = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest',
+                'experience_level': 'advanced'}).json()
+            other_response = self.client.get(f"/api/v1/recommend/{other['id']}/global",
+                                             params={'unassigned_only': True})
+            self.assertEqual(other_response.status_code, 200, other_response.text)
+            self.assertLess(other_response.json()['recommendations'][0]['score_components']['difficulty_match'],
+                            items[0]['score_components']['difficulty_match'])
+            github.assert_called_once()
+            observe.assert_awaited_once()
 
     def test_global_retry_preserves_explicit_filters_and_skips_partial_responses(self):
         self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
@@ -208,15 +219,18 @@ class APITests(unittest.TestCase):
                    title='Fix ReactJS test', labels=['good first issue'], snippet='',
                    comments_count=0, assignee_count=0)
         empty = dict(results=[], incomplete=False)
+        partial = dict(results=[], incomplete=True)
         with patch('contribmatch.api.recommend.public_candidates', side_effect=[
-                empty, dict(results=[hit], incomplete=False), dict(results=[], incomplete=True)]) as fetch:
+                empty, dict(results=[hit], incomplete=False), partial, partial]) as fetch:
             result = self.client.get(path, params=params).json()
             self.assertEqual(result['topic'], '')
             self.assertIn('Issue mentions react.', result['recommendations'][0]['explanation'])
             self.assertEqual([call.args for call in fetch.call_args_list], [
                 ('react', 1, 'TypeScript', 7, True, True), ('', 1, 'TypeScript', 7, True, True)])
-            self.assertTrue(self.client.get(path, params=params).json()['incomplete'])
-            self.assertEqual(fetch.call_count, 3)
+            params['max_age_days'] = 30
+            for _ in range(2):
+                self.assertTrue(self.client.get(path, params=params).json()['incomplete'])
+            self.assertEqual(fetch.call_count, 4)
 
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},
