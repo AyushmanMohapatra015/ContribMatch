@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from contribmatch.agent.memory import MemoryStore, ThreadBusy, TTL
-from contribmatch.database import connect, initialize
+from contribmatch.database import SCHEMA_VERSION, connect, initialize
 import test_agent_api
 
 
@@ -66,9 +66,9 @@ class MemoryStoreTests(unittest.TestCase):
 
     def test_v4_migration_preserves_existing_rows(self):
         db = connect(self.path)
-        db.executescript('DROP TABLE agent_turns; DROP TABLE agent_threads; PRAGMA user_version=4;')
+        db.executescript('DROP TABLE contributions; DROP TABLE agent_turns; DROP TABLE agent_threads; PRAGMA user_version=4;')
         initialize(db)
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(db.execute('SELECT count(*) FROM developer_profiles').fetchone()[0], 1)
         self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
         db.close()

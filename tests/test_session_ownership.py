@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
-from contribmatch.database import connect, initialize
+from contribmatch.database import SCHEMA_VERSION, connect, initialize
 from contribmatch.main import create_app
 from contribmatch.services.embeddings import index_issues
 from contribmatch.services.github_client import GitHubRateLimitError
@@ -236,7 +236,7 @@ class SessionInfrastructureTests(unittest.TestCase):
             db.execute("INSERT INTO eval_labels(profile_id,issue_id,relevance,labeler,created_at) VALUES(7,1,2,'human','now')")
         vector=db.execute('SELECT embedding FROM profile_vectors WHERE rowid=7').fetchone()[0]
         initialize(db)
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],5)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0],1)
         self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
         self.assertIsNone(db.execute('SELECT owner_session_id FROM developer_profiles WHERE id=7').fetchone()[0])
