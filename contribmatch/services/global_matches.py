@@ -32,6 +32,23 @@ def tokens(text):
     return [ALIASES.get(word, word) for word in words]
 
 
+def _topic_query(topic):
+    return {'nextjs': 'next.js', 'nodejs': 'node.js', 'expressjs': 'express.js',
+            'springboot': '"spring boot"'}.get(topic, topic)
+
+
+def learning_terms(value, language):
+    words = tokens(value)
+    if len(words) != 1 or words[0] not in (TOPICS | LANGUAGES.keys()):
+        raise ValueError('Choose a supported language or topic to learn, such as Rust, React, or testing.')
+    target = words[0]
+    if target in LANGUAGES:
+        if language and tokens(language) != [target]:
+            raise ValueError('The language filter must match the language you want to learn.')
+        return target, LANGUAGES[target], ''
+    return target, language, _topic_query(target)
+
+
 def discovery_terms(profile, language, good_first):
     words = tokens(profile['manual_skills'] or '')
     languages = sorted(profile['languages'], key=profile['languages'].get, reverse=True)
@@ -42,9 +59,7 @@ def discovery_terms(profile, language, good_first):
     topic = next((w for w in words + public_topics if w in TOPICS), '')
     if not language and not topic and not good_first:
         topic = 'label:"good first issue"' if profile['experience_level'] == 'beginner' else 'label:"help wanted"'
-    query = {'nextjs': 'next.js', 'nodejs': 'node.js', 'expressjs': 'express.js',
-             'springboot': '"spring boot"'}.get(topic, topic)
-    return language, query
+    return language, _topic_query(topic)
 
 
 def secondary_language(profile, primary, explicit_language):
@@ -54,7 +69,7 @@ def secondary_language(profile, primary, explicit_language):
                  if word in LANGUAGES and LANGUAGES[word] != primary), '')
 
 
-def rank_public(profile, items, encoder, language, now=None):
+def rank_public(profile, items, encoder, language, now=None, *, learning_target=''):
     now = now or datetime.now(timezone.utc)
     candidates = []
     seen = set()
@@ -74,15 +89,21 @@ def rank_public(profile, items, encoder, language, now=None):
     if not candidates:
         return []
     texts = [' '.join([i['title'], *i['labels'], i['snippet']])[:1200] for i in candidates]
-    vectors = encoder.encode([profile['profile_summary'], *texts])
-    user = normalize(vectors[0])
+    summary = profile['profile_summary']
+    experience = profile['experience_level']
     skills = set(tokens(profile['manual_skills'] or '')) & (TOPICS | LANGUAGES.keys())
     skills.update(ALIASES.get(s.lower(), s.lower()) for s in [*profile['languages'], *profile['topics']])
+    if learning_target:
+        summary = f'First open-source contribution to practice {LANGUAGES.get(learning_target, learning_target)}.'
+        experience = 'beginner'
+        skills = {learning_target}
+    vectors = encoder.encode([summary, *texts])
+    user = normalize(vectors[0])
     ranked = []
     for item, text, vector in zip(candidates, texts, vectors[1:], strict=True):
         similarity = sum(a*b for a, b in zip(user, normalize(vector)))
         matches = sorted(skills.intersection(tokens(text)))
-        difficulty, difficulty_fit, difficulty_evidence = assess_difficulty(item['labels'], profile['experience_level'])
+        difficulty, difficulty_fit, difficulty_evidence = assess_difficulty(item['labels'], experience)
         try:
             updated = datetime.fromisoformat(item['updated_at'].replace('Z', '+00:00'))
             age = max(0, (now - updated).total_seconds()/86400)

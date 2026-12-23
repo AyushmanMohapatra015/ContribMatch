@@ -35,6 +35,15 @@ selected freshness, assignment, and beginner-label filters. The combined
 batch still ranks up to 30 issues. See the [product roadmap](planning/NEXT_ROADMAP.md)
 for upcoming work.
 
+To search for a skill you want to practice, call
+`GET /api/v1/recommend/{profile_id}/global?learning_target=Rust` or use a topic
+such as `React` or `testing`. Discovery and ranking focus on that target.
+The first search looks for the `good first issue` label. If GitHub returns a
+complete response with no usable matches, one broader search keeps the learning
+target and all explicit filters.
+For a topic, the optional `language` filter narrows the search. For a language
+target, any `language` filter must match. This option is available through the API.
+
 The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
 `GET /api/v1/search/global/start`) include a sourced `brief`. Testing and
 documentation issues can receive a suggested first step, a setup reference,

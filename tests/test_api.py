@@ -341,6 +341,52 @@ class APITests(unittest.TestCase):
             self.assertEqual(len(partial['recommendations']), 30)
             self.assertEqual(fetch.call_count, 5)
 
+    def test_global_learning_target_preserves_topic_when_broadening_and_ranks_for_practice(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={
+            'manual_skills': 'Python, pytest, Rust, private client project', 'experience_level': 'advanced'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(github_id=61, repo='team/web', html_url='https://github.com/team/web/issues/1',
+                   title='Write React fixture', labels=['difficulty: beginner'], snippet='',
+                   comments_count=0, assignee_count=0)
+        with patch('contribmatch.api.recommend.public_candidates', side_effect=[
+            dict(results=[], incomplete=False), dict(results=[hit], incomplete=False),
+        ]) as fetch:
+            params = dict(learning_target='React.js', language='TypeScript', max_age_days=14, unassigned_only=True)
+            response = self.client.get(path, params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result['learning_target'], 'react')
+            self.assertEqual(result['topic'], 'react')
+            self.assertEqual([call.args for call in fetch.call_args_list], [
+                ('react', 1, 'TypeScript', 14, True, True), ('react', 1, 'TypeScript', 14, True, False),
+            ])
+            self.assertEqual([query['good_first_issue_only'] for query in result['discovery_queries']], [True, False])
+            first = result['recommendations'][0]
+            self.assertEqual(first['score_components']['difficulty_match'], 1.0)
+            self.assertEqual(first['score_components']['skill_overlap'], 1.0)
+            self.assertIn('Issue mentions react.', first['explanation'])
+
+    def test_global_learning_language_overrides_profile_and_preserves_strict_or_partial_search(self):
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest, Go'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        with patch('contribmatch.api.recommend.public_candidates', side_effect=[
+            dict(results=[], incomplete=False), dict(results=[], incomplete=True),
+        ]) as fetch:
+            self.assertEqual(self.client.get(path, params={'learning_target': 'repo:private/demo'}).status_code, 422)
+            self.assertEqual(self.client.get(path, params={'learning_target': 'Rust', 'language': 'Python'}).status_code, 422)
+            fetch.assert_not_called()
+
+            stricter = self.client.get(path, params={'learning_target': 'Rust', 'good_first_issue_only': True}).json()
+            self.assertEqual(stricter['language'], 'Rust')
+            self.assertEqual(stricter['recommendations'], [])
+            fetch.assert_awaited_once()
+            partial = self.client.get(path, params={'learning_target': 'React', 'max_age_days': 14}).json()
+            self.assertTrue(partial['incomplete'])
+            self.assertEqual([call.args for call in fetch.call_args_list], [
+                ('', 1, 'Rust', None, False, True), ('react', 1, '', 14, False, True),
+            ])
+
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},
                        {'q': 'x', 'limit': 101}, {'q': 'x', 'mode': 'bad'},
