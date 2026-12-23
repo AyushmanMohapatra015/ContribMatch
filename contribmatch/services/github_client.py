@@ -257,6 +257,11 @@ class GitHubClient:
         response = await self._request(f'/repos/{_repository(repo)}/pulls/{number}', max_bytes=1_000_000)
         return self._json(response, dict)
 
+    async def issue_blockers(self, repo: str, number: int) -> tuple[list, bool]:
+        path = f'/repos/{_repository(repo)}/issues/{number}/dependencies/blocked_by'
+        response = await self._request(path, params={'per_page': 20}, max_bytes=1_000_000, allow_redirects=False)
+        return self._json(response, list), 'next' not in response.links
+
     async def issue_timeline(self, repo: str, issue_number: int) -> tuple[list, bool]:
         path = f'/repos/{_repository(repo)}/issues/{issue_number}/timeline'
         response = await self._request(path, params={'per_page': 50}, max_bytes=1_000_000,

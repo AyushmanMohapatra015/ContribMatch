@@ -33,17 +33,20 @@ def issue_labels(issue):
             if isinstance(label, dict) and isinstance(label.get('name'), str)}
 
 
-def availability(issue, activity):
+def availability(issue, activity, dependencies):
     if issue['state'] == 'closed':
         return 'closed'
+    if dependencies['open_issue_urls']:
+        return 'blocked_by_open_issue'
     if issue['assignees'] or activity['referencing_open_pull_requests'] or activity['recent_claim_comments']:
         return 'check_existing_work'
-    if issue_labels(issue) & BLOCKERS or activity['inactive_90_days'] or activity['timeline_coverage'] != 'complete':
+    if (issue_labels(issue) & BLOCKERS or activity['inactive_90_days']
+            or activity['timeline_coverage'] != 'complete' or dependencies['coverage'] != 'complete'):
         return 'confirm_first'
     return 'no_conflict_observed'
 
 
-def build_brief(repo, number, workflow, status, activity, guide, root):
+def build_brief(repo, number, workflow, status, activity, dependencies, guide, root):
     issue_url = f'https://github.com/{repo}/issues/{number}'
     setup = {'kind': 'contributing_guide', 'url': guide} if guide else None
     starting_point = None
@@ -58,6 +61,9 @@ def build_brief(repo, number, workflow, status, activity, guide, root):
     sources = [issue_url]
     if status == 'closed':
         instruction = 'Choose an open issue.'
+    elif status == 'blocked_by_open_issue':
+        instruction = 'Review the linked blockers. Ask whether you can help with a blocker or choose another issue.'
+        sources += dependencies['open_issue_urls'][:3]
     elif status == 'check_existing_work':
         instruction = 'Review the assignment and related discussion. Ask whether there is a separate task you can help with.'
         sources += activity['referencing_open_pull_requests'][:3] + activity['recent_claim_comments'][:3]
@@ -75,5 +81,5 @@ def build_brief(repo, number, workflow, status, activity, guide, root):
             sources.append(starting_point['url'])
         if setup:
             sources.append(setup['url'])
-    return {'workflow': workflow, 'availability': status, 'setup_reference': setup,
+    return {'workflow': workflow, 'availability': status, 'blocking_dependencies': dependencies, 'setup_reference': setup,
             'starting_point': starting_point, 'first_step': {'instruction': instruction, 'sources': sources}}

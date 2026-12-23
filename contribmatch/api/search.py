@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from contribmatch.database import connect
 from contribmatch.services.contribution_brief import availability, build_brief, identify_workflow
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
-from contribmatch.services.issue_activity import issue_activity
+from contribmatch.services.issue_activity import blocking_dependencies, issue_activity
 from starlette.concurrency import run_in_threadpool
 from contribmatch.models.schemas import SearchResponse, SearchResult
 from contribmatch.services.search import SearchService
@@ -134,14 +134,20 @@ async def check_issue(repo, number, github_id):
         except GitHubError:
             guide = None
         events, complete = None, False
+        dependencies, dependency_page_complete = None, False
         if issue['state'] == 'open':
             try:
                 events, complete = await asyncio.wait_for(client.issue_timeline(repo, number), timeout=4)
             except (GitHubError, TimeoutError):
                 pass
+            try:
+                dependencies, dependency_page_complete = await asyncio.wait_for(client.issue_blockers(repo, number), timeout=2)
+            except (GitHubError, TimeoutError):
+                pass
         activity = issue_activity(issue.get('updated_at'), events, complete)
+        dependencies = blocking_dependencies(dependencies, dependency_page_complete, issue_open=issue['state'] == 'open')
         workflow = identify_workflow(issue)
-        status = availability(issue, activity)
+        status = availability(issue, activity, dependencies)
         root = None
         if workflow != 'unknown' and status == 'no_conflict_observed':
             try:
@@ -149,7 +155,7 @@ async def check_issue(repo, number, github_id):
             except (GitHubError, TimeoutError):
                 pass
     return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,
-            'activity': activity, 'brief': build_brief(repo, number, workflow, status, activity, guide, root)}
+            'activity': activity, 'brief': build_brief(repo, number, workflow, status, activity, dependencies, guide, root)}
 
 
 @router.get('/search', response_model=SearchResponse)

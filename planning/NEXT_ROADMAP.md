@@ -26,3 +26,10 @@ it easier to observe what happens next.
 For the pilot, keep the first success signal simple. A student selects an
 issue and names a feasible next action. Track attempts separately. Publish
 sample sizes and incomplete outcomes so the pitch reflects what was observed.
+
+## University demo checkpoint for January 17, 2027
+
+Revisit the university demo and Codex credit request after 25 days. Review the
+product changes and any student evidence available then. Decide what to show,
+which ContribMatch improvements need credits, and whether the university's
+award terms allow using part of the credits for other projects.

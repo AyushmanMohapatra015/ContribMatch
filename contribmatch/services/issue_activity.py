@@ -6,10 +6,28 @@ from contribmatch.services.repository_health import timestamp
 
 
 PULL_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9]\d*', re.ASCII)
+ISSUE_URL = re.compile(r'https://github\.com/(?!\.{1,2}/)[\w.-]+/(?!\.{1,2}/)[\w.-]+/issues/[1-9]\d*', re.ASCII)
 COMMENT_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/issues/[1-9]\d*#issuecomment-[1-9]\d*',
                          re.ASCII)
 CLAIM = re.compile(r"^(?:i(?: am|'m) (?:already |currently )?working on this|i have started working on this)\b",
                    re.IGNORECASE)
+
+
+def blocking_dependencies(items, complete, *, issue_open):
+    if items is None:
+        return {'coverage': 'unavailable' if issue_open else 'not_checked', 'open_issue_urls': []}
+    urls = set()
+    for item in items:
+        if not isinstance(item, dict) or item.get('state') not in ('open', 'closed') or 'pull_request' in item:
+            complete = False
+            continue
+        if item['state'] == 'open':
+            url = item.get('html_url')
+            if isinstance(url, str) and ISSUE_URL.fullmatch(url):
+                urls.add(url)
+            else:
+                complete = False
+    return {'coverage': 'complete' if complete else 'partial', 'open_issue_urls': sorted(urls)}
 
 
 def issue_activity(updated_at, events, complete, now=None):
