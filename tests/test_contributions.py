@@ -4,11 +4,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from contribmatch.config import Settings
 from contribmatch.database import SCHEMA_VERSION, connect
 from contribmatch.main import create_app
+from contribmatch.services.github_client import GitHubClient
 from contribmatch.sessions import COOKIE, IDLE_SECONDS
 
 PATH = '/api/v1/contributions'
@@ -100,6 +102,76 @@ class ContributionTests(unittest.TestCase):
             self.assertEqual(response.status_code, 404)
             self.assertNotIn(ISSUE_URL, response.text)
             self.assertNotIn(PULL_URL, response.text)
+
+    def test_live_status_distinguishes_github_evidence_from_saved_progress(self):
+        issue_payload = dict(number=42, html_url=ISSUE_URL.lower(), state='closed')
+        pull_payload = dict(number=43, html_url=PULL_URL, state='open', merged=False, draft=True)
+
+        def respond(request):
+            self.assertNotIn('authorization', request.headers)
+            if request.url.path == '/repos/A-Library/An.Example/issues/42':
+                return httpx.Response(200, json=issue_payload)
+            self.assertEqual(request.url.path, '/repos/another-org/another-repo/pulls/43')
+            return httpx.Response(200, json=pull_payload)
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with TestClient(create_app(self.settings)) as client, patch(
+            'contribmatch.api.contributions.GitHubClient', side_effect=github_client
+        ) as github:
+            issue = self.save(client, ISSUE_URL, 'in_progress')
+            pull = self.save(client, PULL_URL, 'submitted')
+            github.assert_not_called()
+
+            response = client.get(f"{PATH}/{issue['id']}/status")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            result = response.json()
+            self.assertEqual(result['contribution'], issue)
+            self.assertEqual((result['github']['kind'], result['github']['state']), ('issue', 'closed'))
+            self.assertEqual(result['github']['source'], 'github')
+            self.assertEqual(result['github']['url'], ISSUE_URL)
+            self.assertTrue(result['github']['checked_at'].endswith('Z'))
+
+            for state, merged, draft, expected in (
+                ('open', False, True, 'draft'), ('open', False, False, 'open'),
+                ('closed', False, False, 'closed'), ('closed', True, False, 'merged'),
+            ):
+                with self.subTest(expected=expected):
+                    pull_payload.update(state=state, merged=merged, draft=draft)
+                    result = client.get(f"{PATH}/{pull['id']}/status").json()
+                    self.assertEqual(result['contribution'], pull)
+                    self.assertEqual((result['github']['kind'], result['github']['state']), ('pull_request', expected))
+            self.assertEqual(client.get(PATH).json(), [pull, issue])
+            calls = github.call_count
+            client.cookies.clear()
+            self.assertEqual(client.get(f"{PATH}/{issue['id']}/status").status_code, 404)
+            self.assertEqual(github.call_count, calls)
+
+    def test_status_distinguishes_an_unavailable_link_from_github_failure(self):
+        responses = iter([
+            httpx.Response(404),
+            httpx.Response(429, headers={'Retry-After': '15'}),
+            httpx.Response(200, json=dict(number=42, state='open', html_url=ISSUE_URL, pull_request={})),
+            httpx.Response(200, json=dict(number=42, state='open', html_url='https://example.com/wrong')),
+        ])
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(lambda _: next(responses)), **options)
+
+        with TestClient(create_app(self.settings)) as client, patch(
+            'contribmatch.api.contributions.GitHubClient', side_effect=github_client
+        ):
+            entry = self.save(client)
+            path = f"{PATH}/{entry['id']}/status"
+            self.assertEqual(client.get(path).json()['github']['state'], 'unavailable')
+            limited = client.get(path)
+            self.assertEqual(limited.status_code, 503)
+            self.assertEqual(limited.headers['Retry-After'], '15')
+            self.assertEqual(client.get(path).json()['github']['state'], 'unavailable')
+            self.assertEqual(client.get(path).status_code, 502)
+            self.assertEqual(client.get(PATH).json(), [entry])
 
     def test_validates_links_and_bounds_creations_without_blocking_updates(self):
         with TestClient(create_app(self.settings)) as client, patch(
