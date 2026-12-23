@@ -173,3 +173,24 @@ production retrieval windows rather than silently truncating the corpus.
 Protocol v3 reporting preserves the ranking freeze, corpus/exclusion provenance,
 fixed-pool precision and separate original/conditional retrieval diagnostics.
 The real pool-generation command remains user-run until its status is reviewed.
+
+## Global recommendations against GitHub search order
+
+Use the same frozen public issues to compare GitHub's original order and
+ContribMatch's reranking. The capture uses the first search page, with up to
+30 results per synthetic beginner profile. The baseline preserves GitHub's
+order among the eligible issues that both methods rank.
+
+```powershell
+.venv/Scripts/python.exe -m contribmatch.eval.prepare_global --split dev --output data/evaluation-v1/global-eval-dev.json
+.venv/Scripts/python.exe -m contribmatch.eval.label --data data/evaluation-v1/global-eval-dev.json --split dev --rater-id student-01
+.venv/Scripts/python.exe -m contribmatch.eval.run --data data/evaluation-v1/global-eval-dev.json --split dev
+```
+
+Give the reviewer the labeler prompt, where score and rank are hidden. The
+frozen JSON contains both ranking orders and should be kept separate from the
+review prompts. Reviewers can use the linked issue when the excerpt lacks
+context. Global reports require all ratings to be recorded as human and
+attributed to a rater. Rater provenance is self-reported. Treat this as a
+comparison within captured candidate pools. Student outcomes such as time
+to pick an issue require a separate observation.
