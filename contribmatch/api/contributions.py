@@ -18,6 +18,8 @@ from contribmatch.sessions import session_id
 
 router = APIRouter(prefix='/contributions')
 MAX_CONTRIBUTIONS = 50
+MAX_VERIFIED_EXPORT_ENTRIES = 5
+GITHUB_STATUS_TIMEOUT = 8
 GITHUB_LINK = re.compile(
     r'https://github\.com/([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)/'
     r'([a-z0-9_.-]{1,100})/(issues|pull)/([1-9][0-9]{0,18})/?(?:[?#]\S*)?',
@@ -50,6 +52,7 @@ class Contribution(ContributionUpdate):
 
 class ShortlistExport(BaseModel):
     entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_CONTRIBUTIONS)
+    include_github_status: bool = False
 
 
 class GitHubStatus(BaseModel):
@@ -92,6 +95,43 @@ def _github_state(data, url, number, kind):
     return state
 
 
+async def _read_github_status(client: GitHubClient, entry: Contribution) -> GitHubStatus:
+    owner, repo, resource, number_text = GITHUB_LINK.fullmatch(entry.url).groups()
+    number = int(number_text)
+    kind = 'issue' if resource == 'issues' else 'pull_request'
+    read = client.get_issue if kind == 'issue' else client.get_pull_request
+    try:
+        data = await read(f'{owner}/{repo}', number)
+        state = _github_state(data, entry.url, number, kind)
+    except GitHubNotFoundError:
+        state = 'unavailable'
+    return GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
+
+
+async def _shortlist_evidence(entries: list[Contribution]) -> dict[str, str]:
+    evidence = {}
+    pending_note = 'GitHub status was not checked within the export time limit.'
+    try:
+        async with asyncio.timeout(GITHUB_STATUS_TIMEOUT), GitHubClient(token='', max_retries=0, max_wait=0) as client:
+            for entry in entries:
+                try:
+                    github = await _read_github_status(client, entry)
+                except GitHubRateLimitError:
+                    pending_note = 'GitHub status was not verified due to rate limiting.'
+                    break
+                except GitHubError:
+                    evidence[entry.id] = 'GitHub status could not be verified.'
+                else:
+                    checked = github.checked_at.strftime('%Y-%m-%d %H:%M UTC')
+                    if github.state == 'unavailable':
+                        evidence[entry.id] = f'GitHub status was unavailable when checked at {checked}.'
+                    else:
+                        evidence[entry.id] = f'GitHub reports {github.state} (checked at {checked}).'
+    except TimeoutError:
+        pass
+    return {entry.id: evidence.get(entry.id, pending_note) for entry in entries}
+
+
 def _session_contributions(request: Request) -> list[Contribution]:
     with closing(connect(request.app.state.settings.database_path)) as db:
         rows = db.execute(
@@ -108,14 +148,27 @@ def list_contributions(request: Request) -> list[Contribution]:
 
 
 @router.post('/export', response_class=PlainTextResponse)
-def export_shortlist(request: Request, payload: ShortlistExport) -> str:
-    entries = {entry.id: entry for entry in _session_contributions(request)}
-    lines = ['My contribution shortlist', 'Progress is self-reported.', '']
+async def export_shortlist(request: Request, payload: ShortlistExport) -> str:
+    entries = {entry.id: entry for entry in await run_in_threadpool(_session_contributions, request)}
+    selected = []
     for entry_id in dict.fromkeys(payload.entry_ids):
         entry = entries.get(entry_id)
         if entry is None:
             raise HTTPException(status_code=404, detail='Contribution not found')
+        selected.append(entry)
+
+    evidence = {}
+    lines = ['My contribution shortlist', 'Progress is self-reported.']
+    if payload.include_github_status:
+        if len(selected) > MAX_VERIFIED_EXPORT_ENTRIES:
+            raise HTTPException(422, f'Select at most {MAX_VERIFIED_EXPORT_ENTRIES} entries to include GitHub status.')
+        evidence = await _shortlist_evidence(selected)
+        lines.append('GitHub status describes the linked item.')
+    lines.append('')
+    for entry in selected:
         lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
+        if entry.id in evidence:
+            lines.append(f'  {evidence[entry.id]}')
     return '\n'.join(lines) + '\n'
 
 
@@ -123,22 +176,14 @@ def export_shortlist(request: Request, payload: ShortlistExport) -> str:
 async def check_contribution_status(request: Request, entry_id: EntryId) -> ContributionStatus:
     entry = await run_in_threadpool(_owned_contribution, request.app.state.settings.database_path,
                                    session_id(request), entry_id)
-    owner, repo, resource, number_text = GITHUB_LINK.fullmatch(entry.url).groups()
-    number = int(number_text)
-    kind = 'issue' if resource == 'issues' else 'pull_request'
     try:
-        async with asyncio.timeout(8), GitHubClient(token='', max_retries=0) as client:
-            read = client.get_issue if kind == 'issue' else client.get_pull_request
-            data = await read(f'{owner}/{repo}', number)
-            state = _github_state(data, entry.url, number, kind)
-    except GitHubNotFoundError:
-        state = 'unavailable'
+        async with asyncio.timeout(GITHUB_STATUS_TIMEOUT), GitHubClient(token='', max_retries=0) as client:
+            github = await _read_github_status(client, entry)
     except GitHubRateLimitError as exc:
         raise HTTPException(503, str(exc), headers={'Retry-After': str(max(1, math.ceil(exc.retry_after)))}) from None
     except (GitHubError, TimeoutError):
         raise HTTPException(502, 'Could not verify the current status. Check the saved link on GitHub.') from None
 
-    github = GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
     return ContributionStatus(contribution=entry, github=github)
 
 

@@ -23,9 +23,9 @@ counts. Open `http://127.0.0.1:8012/` manually.
 
 In a second PowerShell window, run the rehearsal while the local app is serving.
 It uses live GitHub results and a fresh anonymous session. It reports the first
-issue's current availability and citations, checks that the issue can be saved,
-refreshed on GitHub, and exported, and resets its session before exiting. The
-agent stays disabled.
+issue's current availability and citations, checks that the issue can be saved
+and exported with its live GitHub status, and resets its session before exiting.
+The agent stays disabled.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/rehearse_workshop.py --port 8012 --query documentation --language Python

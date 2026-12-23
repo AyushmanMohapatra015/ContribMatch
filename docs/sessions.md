@@ -45,13 +45,18 @@ temporary shortlist.
 | `GET /api/v1/contributions` | The session's entries, most recently updated first. |
 | `POST /api/v1/contributions` | Takes `url` and `status` (`saved`, `in_progress`, or `submitted`). Saving the same link updates its entry. Each response includes `source: self_reported`. |
 | `GET /api/v1/contributions/{entry_id}/status` | Checks the saved link anonymously on GitHub and returns the unchanged self-reported entry plus the public resource state and time checked. |
-| `POST /api/v1/contributions/export` | Takes `entry_ids` from the current session and returns a copyable plain-text shortlist with GitHub URLs and self-reported statuses. |
+| `POST /api/v1/contributions/export` | Takes `entry_ids` from the current session and returns a copyable plain-text shortlist. Set `include_github_status` to `true` to add current GitHub evidence. |
 | `DELETE /api/v1/contributions/{entry_id}` | Removes an entry in the current session. |
 
 Select one or more entries to prepare a shortlist for a mentor. The API returns
 the text to the current session so the student can choose where to share it.
 If any selected entry was removed or belongs to another session, the export
 returns `404`.
+
+The export can check up to five selected entries on GitHub within eight seconds.
+It keeps the full shortlist and labels unavailable or unverified entries if
+GitHub cannot confirm every status. With `include_github_status` omitted, the
+export makes no GitHub requests.
 
 An issue can be open or closed. A pull request can be open, draft, closed, or
 merged. An unavailable result means the public link could not be found or an
