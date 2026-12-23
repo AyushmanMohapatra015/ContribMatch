@@ -71,12 +71,44 @@ class APITests(unittest.TestCase):
 
         with patch('contribmatch.api.search.GitHubClient', side_effect=client):
             url = '/api/v1/search/1/start'
-            self.assertEqual(self.client.get(url).json(), {'state': 'closed', 'assignees': 1, 'guide': guide})
+            self.assertEqual(self.client.get(url).json()['guide'], guide)
             guide = None
-            self.assertEqual(self.client.get(url).json(), {'state': 'closed', 'assignees': 1, 'guide': None})
+            checked = self.client.get(url).json()
+            self.assertEqual((checked['state'], checked['assignees'], checked['guide']), ('closed', 1, None))
             payload['id'] = 99
             self.assertEqual(self.client.get(url).status_code, 502)
             self.assertEqual(self.client.get('/api/v1/search/999/start').status_code, 404)
+
+    def test_live_check_uses_bounded_timeline_and_reports_partial_coverage(self):
+        pull = 'https://github.com/owner/repo/pull/12'
+        base = '/repos/owner/repo/issues/1'
+        pages = []
+
+        def respond(request):
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': [],
+                                                 'updated_at': '2020-01-01T00:00:00Z'})
+            if request.url.path != base + '/timeline':
+                return httpx.Response(404)
+            pages.append(request.url.params.get('page', '1'))
+            if pages[-1] == '1':
+                path = f'https://api.github.com{base}/timeline?per_page=50'
+                return httpx.Response(200, json=[], headers={'Link':
+                    f'<{path}&page=2>; rel="next", <{path}&page=4>; rel="last"'})
+            return httpx.Response(200, json=[{'event': 'cross-referenced', 'source': {'issue': {
+                'state': 'open', 'pull_request': {}, 'html_url': pull}}}])
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            response = self.client.get('/api/v1/search/1/start')
+        self.assertEqual(response.status_code, 200, response.text)
+        activity = response.json()['activity']
+        self.assertTrue(activity['inactive_90_days'])
+        self.assertEqual(activity['timeline_coverage'], 'partial')
+        self.assertEqual(activity['referencing_open_pull_requests'], [pull])
+        self.assertEqual(pages, ['1', '4'])
 
     def test_global_search_uses_public_github_without_importing_results(self):
         hit = dict(id=123, html_url='https://github.com/outside/project/issues/42',
@@ -108,7 +140,9 @@ class APITests(unittest.TestCase):
             self.assertEqual([i['repo'] for i in result['results']], ['outside/project'])
             self.assertTrue(result['has_more'] and result['incomplete'])
             check = self.client.get(url + '/start', params=dict(repo='outside/project', number=42, github_id=123))
-            self.assertEqual(check.json(), dict(state='open', assignees=0, guide=None))
+            result = check.json()
+            self.assertEqual((result['state'], result['assignees'], result['guide']), ('open', 0, None))
+            self.assertEqual(result['activity']['timeline_coverage'], 'unavailable')
             self.assertEqual(self.client.get('/api/v1/health').json()['issues_count'], 1)
             self.assertEqual(self.client.get(url, params=dict(q='docs', page=101)).status_code, 422)
 
