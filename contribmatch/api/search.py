@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from contribmatch.database import connect
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
+from contribmatch.services.issue_activity import issue_activity
 from starlette.concurrency import run_in_threadpool
 from contribmatch.models.schemas import SearchResponse, SearchResult
 from contribmatch.services.search import SearchService
@@ -116,7 +118,14 @@ async def check_issue(repo, number, github_id):
             guide = await client.contribution_guide_url(repo)
         except GitHubError:
             guide = None
-    return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide}
+        events, complete = None, False
+        if issue['state'] == 'open':
+            try:
+                events, complete = await asyncio.wait_for(client.issue_timeline(repo, number), timeout=4)
+            except (GitHubError, TimeoutError):
+                pass
+    return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,
+            'activity': issue_activity(issue.get('updated_at'), events, complete)}
 
 
 @router.get('/search', response_model=SearchResponse)

@@ -231,6 +231,28 @@ class GitHubClient:
             raise ValueError('Issue number must be positive')
         return await self._object(f'/repos/{_repository(repo)}/issues/{issue_number}')
 
+    async def issue_timeline(self, repo: str, issue_number: int) -> tuple[list, bool]:
+        path = f'/repos/{_repository(repo)}/issues/{issue_number}/timeline'
+        response = await self._request(path, params={'per_page': 50}, max_bytes=1_000_000,
+                                       allow_redirects=False)
+        events = self._json(response, list)
+        if 'next' not in response.links:
+            return events, True
+        last_url = response.links.get('last', {}).get('url')
+        if not last_url:
+            return events, False
+        parsed_last = self._safe_url(last_url)
+        last_page = parsed_last.params.get('page', '')
+        if (parsed_last.path != path or not last_page.isascii() or not last_page.isdecimal()
+                or len(last_page) > 8 or int(last_page) < 2):
+            return events, False
+        try:
+            last = await self._request(path, params={'per_page': 50, 'page': last_page},
+                                       max_bytes=1_000_000, allow_redirects=False)
+            return events + self._json(last, list), last_page == '2' and 'next' not in last.links
+        except GitHubError:
+            return events, False
+
     async def contribution_guide_url(self, repo: str) -> str | None:
         repo = _repository(repo)
         community = await self._object(f'/repos/{repo}/community/profile')
