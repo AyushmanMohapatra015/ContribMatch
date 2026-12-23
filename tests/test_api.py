@@ -76,6 +76,7 @@ class APITests(unittest.TestCase):
             guide = None
             checked = self.client.get(url).json()
             self.assertEqual((checked['state'], checked['assignees'], checked['guide']), ('closed', 1, None))
+            self.assertEqual(checked['brief']['availability'], 'closed')
             payload['id'] = 99
             self.assertEqual(self.client.get(url).status_code, 502)
             self.assertEqual(self.client.get('/api/v1/search/999/start').status_code, 404)
@@ -109,7 +110,60 @@ class APITests(unittest.TestCase):
         self.assertTrue(activity['inactive_90_days'])
         self.assertEqual(activity['timeline_coverage'], 'partial')
         self.assertEqual(activity['referencing_open_pull_requests'], [pull])
+        self.assertEqual(response.json()['brief']['availability'], 'check_existing_work')
+        self.assertIn(pull, response.json()['brief']['first_step']['sources'])
         self.assertEqual(pages, ['1', '4'])
+
+    def test_start_brief_uses_verified_repo_paths_and_defers_when_evidence_is_missing(self):
+        base = '/repos/owner/repo'
+        issue = {'id': 20, 'state': 'open', 'assignees': [], 'title': 'Add tests for empty input'}
+        paths = []
+        timeline_ok = True
+        context_ok = True
+
+        def respond(request):
+            paths.append(request.url.path)
+            if request.url.path == base + '/issues/1':
+                return httpx.Response(200, json=issue)
+            if request.url.path == base + '/issues/1/timeline' and timeline_ok:
+                return httpx.Response(200, json=[])
+            if request.url.path == base and context_ok:
+                return httpx.Response(200, json={'private': False, 'full_name': 'owner/repo',
+                                                 'default_branch': 'develop'})
+            if request.url.path == base + '/contents/' and context_ok:
+                self.assertEqual(request.url.params['ref'], 'develop')
+                return httpx.Response(200, json=[
+                    {'path': 'tests', 'type': 'dir'}, {'path': 'README.md', 'type': 'file'}])
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            indexed = self.client.get('/api/v1/search/1/start').json()['brief']
+            self.assertEqual(indexed['workflow'], 'testing')
+            self.assertEqual(indexed['availability'], 'no_conflict_observed')
+            path = 'https://github.com/owner/repo/tree/develop/tests'
+            self.assertEqual(indexed['starting_point'], {'path': 'tests', 'url': path})
+            self.assertEqual(indexed['setup_reference']['kind'], 'readme')
+            self.assertIn(path, indexed['first_step']['sources'])
+
+            global_url = '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'
+            context_ok = False
+            issue['title'] = 'Fix incorrect example'
+            issue['labels'] = [{'name': 'type: documentation'}]
+            missing = self.client.get(global_url).json()['brief']
+            self.assertEqual(missing['workflow'], 'documentation')
+            self.assertIsNone(missing['starting_point'])
+            self.assertIsNone(missing['setup_reference'])
+            self.assertIn('affected page', missing['first_step']['instruction'])
+
+            timeline_ok = False
+            paths.clear()
+            deferred = self.client.get(global_url).json()['brief']
+            self.assertEqual(deferred['availability'], 'confirm_first')
+            self.assertNotIn(base, paths)
+            self.assertIn('confirm', deferred['first_step']['instruction'])
 
     def test_global_search_uses_public_github_without_importing_results(self):
         hit = dict(id=123, html_url='https://github.com/outside/project/issues/42',

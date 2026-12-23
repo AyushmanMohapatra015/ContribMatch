@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from contribmatch.database import connect
+from contribmatch.services.contribution_brief import availability, build_brief, identify_workflow
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
 from contribmatch.services.issue_activity import issue_activity
 from starlette.concurrency import run_in_threadpool
@@ -124,8 +125,17 @@ async def check_issue(repo, number, github_id):
                 events, complete = await asyncio.wait_for(client.issue_timeline(repo, number), timeout=4)
             except (GitHubError, TimeoutError):
                 pass
+        activity = issue_activity(issue.get('updated_at'), events, complete)
+        workflow = identify_workflow(issue)
+        status = availability(issue, activity)
+        root = None
+        if workflow != 'unknown' and status == 'no_conflict_observed':
+            try:
+                root = await asyncio.wait_for(client.get_repo_context(repo), timeout=3)
+            except (GitHubError, TimeoutError):
+                pass
     return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,
-            'activity': issue_activity(issue.get('updated_at'), events, complete)}
+            'activity': activity, 'brief': build_brief(repo, number, workflow, status, activity, guide, root)}
 
 
 @router.get('/search', response_model=SearchResponse)
