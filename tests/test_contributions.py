@@ -94,14 +94,63 @@ class ContributionTests(unittest.TestCase):
             self.assertNotIn(ISSUE_URL, missing.text)
 
     def test_export_refuses_another_sessions_entry(self):
-        with TestClient(create_app(self.settings)) as client:
+        with TestClient(create_app(self.settings)) as client, patch(
+            'contribmatch.api.contributions.GitHubClient'
+        ) as github:
             other = self.save(client)
             client.cookies.clear()
             own = self.save(client, PULL_URL)
-            response = client.post(f'{PATH}/export', json={'entry_ids': [own['id'], other['id']]})
+            response = client.post(f'{PATH}/export', json={
+                'entry_ids': [own['id'], other['id']], 'include_github_status': True,
+            })
             self.assertEqual(response.status_code, 404)
             self.assertNotIn(ISSUE_URL, response.text)
             self.assertNotIn(PULL_URL, response.text)
+            github.assert_not_called()
+
+    def test_export_can_add_github_evidence_and_keeps_the_shortlist_when_rate_limited(self):
+        requests = []
+        third_url = 'https://github.com/example/other/issues/99'
+
+        def respond(request):
+            self.assertNotIn('authorization', request.headers)
+            requests.append(request.url.path)
+            if request.url.path.endswith('/pulls/43'):
+                return httpx.Response(200, json=dict(number=43, html_url=PULL_URL, state='closed', merged=True))
+            self.assertTrue(request.url.path.endswith('/issues/42'))
+            return httpx.Response(429, headers={'Retry-After': '15'})
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with TestClient(create_app(self.settings)) as client, patch(
+            'contribmatch.api.contributions.GitHubClient', side_effect=github_client
+        ) as github:
+            issue = self.save(client, ISSUE_URL, 'in_progress')
+            pull = self.save(client, PULL_URL, 'submitted')
+            third = self.save(client, third_url)
+            payload = {'entry_ids': [pull['id'], issue['id'], third['id'], pull['id']]}
+            plain = client.post(f'{PATH}/export', json=payload)
+            self.assertEqual(plain.status_code, 200)
+            self.assertNotIn('GitHub reports', plain.text)
+            github.assert_not_called()
+
+            payload['include_github_status'] = True
+            with patch('contribmatch.api.contributions.MAX_VERIFIED_EXPORT_ENTRIES', 2):
+                self.assertEqual(client.post(f'{PATH}/export', json=payload).status_code, 422)
+            github.assert_not_called()
+
+            verified = client.post(f'{PATH}/export', json=payload)
+            self.assertEqual(verified.status_code, 200, verified.text)
+            self.assertEqual(verified.headers['cache-control'], 'no-store')
+            self.assertIn('Progress is self-reported.', verified.text)
+            self.assertIn(f'- Submitted | {PULL_URL}\n  GitHub reports merged (checked at ', verified.text)
+            for line in (f'- In progress | {ISSUE_URL}', f'- Saved | {third_url}'):
+                self.assertIn(line + '\n  GitHub status was not verified due to rate limiting.', verified.text)
+            self.assertEqual(verified.text.count(PULL_URL), 1)
+            self.assertEqual(requests, ['/repos/another-org/another-repo/pulls/43', '/repos/A-Library/An.Example/issues/42'])
+            self.assertEqual(client.get(PATH).json(), [third, pull, issue])
+
 
     def test_live_status_distinguishes_github_evidence_from_saved_progress(self):
         issue_payload = dict(number=42, html_url=ISSUE_URL.lower(), state='closed')
