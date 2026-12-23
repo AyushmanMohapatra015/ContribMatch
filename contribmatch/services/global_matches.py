@@ -23,6 +23,8 @@ ALIASES = {
     'postgres': 'postgresql', 'k8s': 'kubernetes', 'tailwind': 'tailwindcss',
     'spring-boot': 'springboot', 'python3': 'python',
 }
+HEURISTIC_WEIGHTS = {key: weight / (1 - SCORE_WEIGHTS['cosine']) for key, weight in SCORE_WEIGHTS.items()
+                     if key != 'cosine'}
 
 
 def tokens(text):
@@ -69,7 +71,15 @@ def secondary_language(profile, primary, explicit_language):
                  if word in LANGUAGES and LANGUAGES[word] != primary), '')
 
 
-def rank_public(profile, items, encoder, language, now=None, *, learning_target=''):
+def _semantic_scores(encoder, summary, texts):
+    vectors = encoder.encode([summary, *texts])
+    if len(vectors) != len(texts) + 1:
+        raise ValueError('Encoder returned the wrong number of vectors')
+    user = normalize(vectors[0])
+    return [max(0, min(1, sum(a*b for a, b in zip(user, normalize(vector))))) for vector in vectors[1:]]
+
+
+def rank_public(profile, items, encoder, language, now=None, *, learning_target='', allow_heuristic_fallback=False):
     now = now or datetime.now(timezone.utc)
     candidates = []
     seen = set()
@@ -97,11 +107,15 @@ def rank_public(profile, items, encoder, language, now=None, *, learning_target=
         summary = f'First open-source contribution to practice {LANGUAGES.get(learning_target, learning_target)}.'
         experience = 'beginner'
         skills = {learning_target}
-    vectors = encoder.encode([summary, *texts])
-    user = normalize(vectors[0])
+    try:
+        similarities = _semantic_scores(encoder, summary, texts)
+    except (OSError, ValueError, RuntimeError):
+        if not allow_heuristic_fallback:
+            raise
+        similarities = None
+    weights = HEURISTIC_WEIGHTS if similarities is None else SCORE_WEIGHTS
     ranked = []
-    for item, text, vector in zip(candidates, texts, vectors[1:], strict=True):
-        similarity = sum(a*b for a, b in zip(user, normalize(vector)))
+    for index, (item, text) in enumerate(zip(candidates, texts, strict=True)):
         matches = sorted(skills.intersection(tokens(text)))
         difficulty, difficulty_fit, difficulty_evidence = assess_difficulty(item['labels'], experience)
         try:
@@ -110,18 +124,21 @@ def rank_public(profile, items, encoder, language, now=None, *, learning_target=
             recency = math.exp(-math.log(2)*age/30)
         except (KeyError, AttributeError, ValueError, TypeError):
             recency = 0
-        components = dict(cosine=max(0, min(1, similarity)),
-                          skill_overlap=min(1, len(matches)/max(1, min(len(skills), 3))),
+        components = dict(skill_overlap=min(1, len(matches)/max(1, min(len(skills), 3))),
                           difficulty_match=difficulty_fit,
                           recency=recency,
                           engagement=(.5 + .1*min(item['comments_count'], 5))/(1+item['assignee_count']))
+        if similarities is not None:
+            components['cosine'] = similarities[index]
         evidence = ['Issue mentions ' + ', '.join(matches[:5]) + '.' if matches else
                     'No exact skill found in the title, labels or excerpt. Review the description for fit.',
                     difficulty_evidence]
+        if similarities is None:
+            evidence.append('Semantic matching is unavailable. This ranking uses issue text and metadata.')
         if item['assignee_count']:
             evidence.append('Already assigned. Ask before joining.')
         ranked.append(dict(item, language=item.get('language', language), difficulty=difficulty,
                            explanation=' '.join(evidence), score_components=components,
-                           score_weights=SCORE_WEIGHTS,
-                           match_score=sum(components[k]*w for k, w in SCORE_WEIGHTS.items())))
+                           score_weights=weights,
+                           match_score=sum(components[k]*w for k, w in weights.items())))
     return sorted(ranked, key=lambda i: (-i['match_score'], i['github_id']))

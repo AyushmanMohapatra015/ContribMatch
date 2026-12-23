@@ -49,7 +49,8 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
     def rank(items):
         with state.search_lock:
             try:
-                return rank_public(profile, items, state.encoder, language, learning_target=learning_target or '')
+                return rank_public(profile, items, state.encoder, language, learning_target=learning_target or '',
+                                   allow_heuristic_fallback=True)
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(503, 'Local ranking unavailable. Try Global GitHub search.') from None
 
@@ -99,6 +100,8 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
         searches.append({'language': language, 'topic': topic})
     result = {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
               'language': language, 'topic': topic, 'incomplete': incomplete, 'discovery_queries': searches}
+    if ranked:
+        result['ranking_mode'] = 'semantic' if 'cosine' in ranked[0]['score_components'] else 'heuristic'
     if learning_target:
         result['learning_target'] = learning_target
     return result

@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -11,7 +13,7 @@ router = APIRouter()
 
 
 @router.post('/profiles', response_model=ProfileResponse)
-async def create_profile(payload: ProfileInput, request: Request):
+async def create_profile(payload: ProfileInput, request: Request, global_only: bool = False):
     signals = None
     warnings = []
     if payload.github_username:
@@ -46,13 +48,17 @@ async def create_profile(payload: ProfileInput, request: Request):
                                 if str(exc) == 'GitHub returned HTTP 404' else 'GitHub profile unavailable') from None
     if signals is not None and not signals['languages'] and not signals['topics'] and not (payload.manual_skills or '').strip():
         raise HTTPException(422, 'No usable public repository signals; enter skills manually')
+    if global_only:
+        warnings.append('Profile saved without a new local search embedding. Use global matches.')
 
     def store():
         db = connect(request.app.state.settings.database_path)
         try:
-            with request.app.state.search_lock:
+            encoder = None if global_only else request.app.state.encoder
+            lock = nullcontext() if global_only else request.app.state.search_lock
+            with lock:
                 try:
-                    result = save_profile(db, request.app.state.encoder, signals=signals,
+                    result = save_profile(db, encoder, signals=signals,
                                         manual_skills=payload.manual_skills,
                                         experience_level=payload.experience_level,
                                         owner_session_id=session_id(request))

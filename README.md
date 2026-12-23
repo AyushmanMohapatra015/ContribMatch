@@ -29,6 +29,12 @@ to GitHub anonymously and ranks up to 30 candidates locally using semantic
 similarity, skill mentions, experience, recency and engagement. Your free-form
 skills text is not sent to GitHub. Paging reuses the ranked batch.
 
+If embeddings are unavailable, global recommendations still rank issues using
+skill terms, difficulty labels, recency, and engagement. The API marks these
+results as `ranking_mode: heuristic`. API callers can create a profile with
+`POST /api/v1/profiles?global_only=true` when the model is unavailable. Local
+personalized recommendations require an embedded profile.
+
 When the profile states two supported languages and the language filter is
 blank, discovery searches the second language too. Both searches use the
 selected freshness, assignment, and beginner-label filters. The combined

@@ -475,6 +475,38 @@ class APITests(unittest.TestCase):
                 ('', 1, 'Rust', None, False, True), ('react', 1, '', 14, False, True),
             ])
 
+    def test_global_only_profile_can_get_matches_during_embedding_outage(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        results = [dict(github_id=number, repo='team/web', html_url=f'https://github.com/team/web/issues/{number}',
+                        title=title, labels=['good first issue'], snippet='', comments_count=0, assignee_count=0)
+                   for number, title in [(1, 'Fix fixtures'), (2, 'Add pytest fixtures')]]
+        with patch('contribmatch.api.recommend.public_candidates', return_value={'results': results, 'incomplete': False}):
+            with patch.object(self.client.app.state.encoder, 'encode', side_effect=OSError('private/model/path')) as encode:
+                created = self.client.post('/api/v1/profiles?global_only=true', json={'manual_skills': 'Python, pytest'})
+                self.assertEqual(created.status_code, 200, created.text)
+                encode.assert_not_called()
+                profile = created.json()
+                self.assertIn('Use global matches.', profile['warnings'][0])
+                global_url = f"/api/v1/recommend/{profile['id']}/global"
+                response = self.client.get(global_url)
+                self.assertEqual(response.status_code, 200, response.text)
+                result = response.json()
+                self.assertEqual(result['ranking_mode'], 'heuristic')
+                first, second = result['recommendations']
+                self.assertEqual((first['github_id'], second['github_id']), (2, 1))
+                self.assertNotIn('cosine', first['score_components'])
+                self.assertNotIn('cosine', first['score_weights'])
+                self.assertAlmostEqual(sum(first['score_weights'].values()), 1)
+                self.assertIn('Semantic matching is unavailable.', first['explanation'])
+                self.assertNotIn('private/model/path', response.text)
+                self.assertEqual(self.client.get(f"/api/v1/recommend/{profile['id']}").status_code, 503)
+
+            recovered = self.client.get(global_url).json()
+            self.assertEqual(recovered['ranking_mode'], 'semantic')
+            self.assertIn('cosine', recovered['recommendations'][0]['score_components'])
+            self.client.cookies.clear()
+            self.assertEqual(self.client.get(global_url).status_code, 404)
+
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},
                        {'q': 'x', 'limit': 101}, {'q': 'x', 'mode': 'bad'},
