@@ -1,10 +1,13 @@
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.api.search import public_candidates
-from contribmatch.services.global_matches import LANGUAGES, discovery_terms, learning_terms, rank_public, secondary_language
+from contribmatch.services.global_matches import (
+    LANGUAGES, discovery_terms, diversify_top_repositories, learning_terms, rank_public, secondary_language,
+)
 from contribmatch.services.profile import get_profile
 from contribmatch.services.repository_health import apply_repository_health
 
@@ -22,7 +25,8 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
                                  language: str = Query('', max_length=60, pattern=r'^[\w .+#-]*$'),
                                  max_age_days: int | None = Query(None, ge=1, le=365),
                                  unassigned_only: bool = False, good_first_issue_only: bool = False,
-                                 learning_target: str | None = Query(None, min_length=1, max_length=60)):
+                                 learning_target: str | None = Query(None, min_length=1, max_length=60),
+                                 order: Literal['diverse', 'score'] = 'diverse'):
     state = request.app.state
 
     def read_profile():
@@ -98,8 +102,11 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
         ranked = await run_in_threadpool(rank, fallback['results'])
         incomplete = fallback['incomplete']
         searches.append({'language': language, 'topic': topic})
-    result = {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
-              'language': language, 'topic': topic, 'incomplete': incomplete, 'discovery_queries': searches}
+    ranked = await apply_repository_health(ranked, cache=state.repository_health_cache)
+    if order == 'diverse':
+        ranked = diversify_top_repositories(ranked)
+    result = {'recommendations': ranked, 'order': order, 'language': language, 'topic': topic,
+              'incomplete': incomplete, 'discovery_queries': searches}
     if ranked:
         result['ranking_mode'] = 'semantic' if 'cosine' in ranked[0]['score_components'] else 'heuristic'
     if learning_target:

@@ -41,6 +41,11 @@ selected freshness, assignment, and beginner-label filters. The combined
 batch still ranks up to 30 issues. See the [product roadmap](planning/NEXT_ROADMAP.md)
 for upcoming work.
 
+The first five global matches favor a choice of repositories when scores are
+close. After two entries from one repository, a result from another repository
+can move up if it is within 0.05 score points. All issues and their scores are
+preserved. API clients can request `order=score` for strict score order.
+
 To search for a skill you want to practice, call
 `GET /api/v1/recommend/{profile_id}/global?learning_target=Rust` or use a topic
 such as `React` or `testing`. Discovery and ranking focus on that target.
