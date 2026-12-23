@@ -6,12 +6,14 @@ from threading import Event
 from unittest.mock import patch
 import sqlite3
 
+import httpx
 from fastapi.testclient import TestClient
 
 from contribmatch.config import Settings
 from contribmatch.database import connect
 from contribmatch.main import create_app
 from contribmatch.services.embeddings import index_issues
+from contribmatch.services.github_client import GitHubClient
 from contribmatch.services.ingest import store_repository
 from test_ingest import repository, issue
 from test_search import Encoder
@@ -50,6 +52,137 @@ class APITests(unittest.TestCase):
             self.assertEqual(data['results'][0]['snippet'], '')
             self.assertEqual(data['results'][0]['number'], 1)
             self.assertGreater(data['results'][0]['match_score'], 0)
+
+    def test_start_issue_checks_identity_and_keeps_status_when_guide_is_missing(self):
+        guide = 'https://github.com/owner/repo/blob/main/CONTRIBUTING.md'
+        payload = {'id': 20, 'state': 'closed', 'assignees': [{'login': 'someone'}]}
+
+        def respond(request):
+            self.assertNotIn('authorization', request.headers)
+            if request.url.path == '/repos/owner/repo/issues/1':
+                return httpx.Response(200, json=payload)
+            self.assertEqual(request.url.path, '/repos/owner/repo/community/profile')
+            if guide is None:
+                return httpx.Response(404)
+            return httpx.Response(200, json={'files': {'contributing': {'html_url': guide}}})
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            url = '/api/v1/search/1/start'
+            self.assertEqual(self.client.get(url).json(), {'state': 'closed', 'assignees': 1, 'guide': guide})
+            guide = None
+            self.assertEqual(self.client.get(url).json(), {'state': 'closed', 'assignees': 1, 'guide': None})
+            payload['id'] = 99
+            self.assertEqual(self.client.get(url).status_code, 502)
+            self.assertEqual(self.client.get('/api/v1/search/999/start').status_code, 404)
+
+    def test_global_search_uses_public_github_without_importing_results(self):
+        hit = dict(id=123, html_url='https://github.com/outside/project/issues/42',
+                   title='Improve docs', state='open', labels=[{'name': 'good first issue'}])
+
+        def respond(request):
+            self.assertNotIn('authorization', request.headers)
+            if request.url.path == '/search/issues':
+                params = request.url.params
+                self.assertEqual(params['page'], '2')
+                for term in ('is:open', 'is:issue', 'archived:false', 'docs', 'language:"Python"',
+                             'updated:>=', 'no:assignee', 'label:"good first issue"'):
+                    self.assertIn(term, params['q'])
+                self.assertNotIn('repo:', params['q'])
+                return httpx.Response(200, json={'items': [hit, dict(hit, pull_request={}),
+                    dict(hit, state='closed'), dict(hit, html_url='https://example.com/')],
+                    'total_count': 22, 'incomplete_results': True})
+            if request.url.path == '/repos/outside/project/issues/42':
+                return httpx.Response(200, json=dict(hit, assignees=[]))
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        url = '/api/v1/search/global'
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            result = self.client.get(url, params=dict(q='docs', page=2, language='Python',
+                max_age_days=7, unassigned_only=True, good_first_issue_only=True)).json()
+            self.assertEqual([i['repo'] for i in result['results']], ['outside/project'])
+            self.assertTrue(result['has_more'] and result['incomplete'])
+            check = self.client.get(url + '/start', params=dict(repo='outside/project', number=42, github_id=123))
+            self.assertEqual(check.json(), dict(state='open', assignees=0, guide=None))
+            self.assertEqual(self.client.get('/api/v1/health').json()['issues_count'], 1)
+            self.assertEqual(self.client.get(url, params=dict(q='docs', page=101)).status_code, 422)
+
+    def test_global_rate_limit_does_not_silently_replace_results(self):
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(lambda _: httpx.Response(429)), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            response = self.client.get('/api/v1/search/global?q=docs')
+            self.assertEqual(response.status_code, 503)
+            self.assertIn('local search', response.json()['detail'])
+
+    def test_global_matches_private_profile_and_ranked_public_candidates(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value={
+            'recent_push': True, 'sampled_issues': 2, 'replied_within_week': 1}))
+        profile = self.client.post('/api/v1/profiles', json={
+            'manual_skills': 'Python, pytest, private-note', 'experience_level': 'beginner'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(id=5, title='Update docs', html_url='https://github.com/other/docs/issues/1',
+                   state='open', assignees=[], labels=[])
+
+        def respond(request):
+            self.assertNotIn('authorization', request.headers)
+            self.assertEqual(request.url.params['per_page'], '30')
+            self.assertEqual(request.url.params['q'],
+                             'is:issue is:open archived:false pytest language:"Python" no:assignee')
+            return httpx.Response(200, json={'total_count': 6, 'items': [
+                dict(hit, id=9, title='Python pytest mirror', html_url='https://github.com/copy/docs/issues/1',
+                     body='Mirrored from https://github.com/other/docs/issues/1'),
+                hit,
+                hit, dict(hit, id=6, title='Python pytest', html_url='https://github.com/other/docs/issues/2'),
+                dict(hit, id=7, title='Python pytest', labels=[{'name': 'good first issue'}],
+                     html_url='https://github.com/other/docs/issues/3'),
+                dict(hit, id=8, title='Release checklist')]})
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client) as github:
+            cookies = self.client.cookies
+            self.client.cookies = {}
+            self.assertEqual(self.client.get(path).status_code, 404)
+            github.assert_not_called()
+            self.client.cookies = cookies
+            response = self.client.get(path, params={'unassigned_only': True})
+            self.assertEqual(response.status_code, 200, response.text)
+            items = response.json()['recommendations']
+            self.assertEqual([i['github_id'] for i in items], [7, 6, 5])
+            self.assertIn('pytest', items[0]['explanation'])
+            self.assertEqual(items[0]['repository_health']['replied_within_week'], 1)
+            self.assertAlmostEqual(items[0]['match_score'], sum(
+                value * items[0]['score_weights'][key] for key, value in items[0]['score_components'].items()))
+            self.assertNotIn('private-note', response.text)
+            self.assertEqual(self.client.get('/api/v1/health').json()['issues_count'], 1)
+
+    def test_global_retry_preserves_explicit_filters_and_skips_partial_responses(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={
+            'manual_skills': 'JS, React.js, confidential project'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        params = dict(language='TypeScript', max_age_days=7, unassigned_only=True, good_first_issue_only=True)
+        hit = dict(github_id=9, repo='team/app', html_url='https://github.com/team/app/issues/9',
+                   title='Fix ReactJS test', labels=['good first issue'], snippet='',
+                   comments_count=0, assignee_count=0)
+        empty = dict(results=[], incomplete=False)
+        with patch('contribmatch.api.recommend.public_candidates', side_effect=[
+                empty, dict(results=[hit], incomplete=False), dict(results=[], incomplete=True)]) as fetch:
+            result = self.client.get(path, params=params).json()
+            self.assertEqual(result['topic'], '')
+            self.assertIn('Issue mentions react.', result['recommendations'][0]['explanation'])
+            self.assertEqual([call.args for call in fetch.call_args_list], [
+                ('react', 1, 'TypeScript', 7, True, True), ('', 1, 'TypeScript', 7, True, True)])
+            self.assertTrue(self.client.get(path, params=params).json()['incomplete'])
+            self.assertEqual(fetch.call_count, 3)
 
     def test_invalid_parameters(self):
         for params in ({}, {'q': ''}, {'q': '  '}, {'q': 'x', 'limit': 0},

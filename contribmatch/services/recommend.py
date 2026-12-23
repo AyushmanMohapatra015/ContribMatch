@@ -80,6 +80,17 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
         components = {'cosine': max(0.0, min(1.0, cosine)), 'skill_overlap': overlap,
                       'difficulty_match': difficulty_score, 'recency': recency, 'engagement': engagement}
         score = sum(components[key]*weight for key, weight in SCORE_WEIGHTS.items())
+        title_terms = {term.rstrip('.') for term in re.findall(r'[\w+#.-]+', row['title'].lower())}
+        title_matches = sorted(skills & title_terms)
+        evidence = []
+        if title_matches:
+            evidence.append(f"Your skills mentioned in the title: {', '.join(title_matches)}.")
+        if skills & requirements:
+            evidence.append(f"Matching language or labels: {', '.join(sorted(skills & requirements))}.")
+        if not evidence:
+            evidence.append('No exact skill match in the title, repository language or labels. Review the issue description for fit.')
+        evidence.append('The project labels this a good first issue. Check the setup instructions before starting.'
+                        if easy else 'Difficulty is unknown. Check the expected change and ask about prerequisites.')
         results.append({'issue_id': row['id'], 'repo': row['full_name'], 'number': row['number'],
                         'title': row['title'], 'html_url': row['html_url'], 'labels': labels,
                         'indexed_at': row['indexed_at'],
@@ -91,9 +102,7 @@ def recommend(db, encoder, profile_id, limit=10, now=None, *, candidate_ids=None
                         'match_score': score, 'score_components': components,
                         'score_weights': dict(SCORE_WEIGHTS), 'difficulty': difficulty,
                         'estimated_effort': None,
-                        'explanation': f"Repository language: {row['language'] or 'unknown'}. "
-                        f"Explicit overlapping skills/labels: {', '.join(sorted(skills & requirements)) or 'none'}. "
-                        'Ranking also uses semantic similarity, label-based difficulty, recency and availability.'})
+                        'explanation': ' '.join(evidence)})
     results.sort(key=lambda item: (-item['match_score'], item['issue_id']))
     ranked = [dict(item, rank=rank) for rank,item in enumerate(results[offset:offset+limit],offset+1)]
     generated = now.isoformat()

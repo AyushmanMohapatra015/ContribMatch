@@ -108,7 +108,7 @@ def session_id(request):
 
 
 def group_for(path):
-    if path=='/api/v1/search':
+    if path in ('/api/v1/search', '/api/v1/workshops') or path.startswith('/api/v1/search/'):
         return 'search'
     if path in ('/api/v1/profiles','/api/v1/session/reset') or path.startswith('/api/v1/recommend/'):
         return 'profile'

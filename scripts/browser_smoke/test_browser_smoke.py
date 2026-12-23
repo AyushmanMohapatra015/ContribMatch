@@ -527,6 +527,48 @@ def run_v2_ui_smoke(channel=None):
                 expect(page.locator('#result-count')).to_have_text('10 results')
                 expect(page.locator('#next-page')).to_be_enabled()
                 first_ids = page.locator('#results h3').all_text_contents()
+                page.route('**/api/v1/search/*/start', lambda route: route.fulfill(json={
+                    'state': 'open', 'assignees': 0,
+                    'guide': 'https://github.com/pallets/pytest-smoke/blob/main/CONTRIBUTING.md'}))
+                starter = page.locator('#results .starter').first
+                starter.locator('summary').click()
+                starter.get_by_role('button', name='Check GitHub now').click()
+                expect(starter.get_by_role('status')).to_contain_text('Open · Unassigned')
+                expect(starter.get_by_role('link', name='Contribution guide')).to_be_visible()
+                starter.get_by_role('checkbox').first.check()
+                expect(starter.locator('summary')).to_contain_text('1/3')
+                page.locator('#results .save-issue').first.click()
+                expect(page.locator('#saved-count')).to_contain_text('Saved issues · 1')
+                page.locator('#saved-count').click()
+                expect(page.locator('#saved-list .starter summary')).to_contain_text('Unassigned at last check')
+                page.get_by_label('Contribution stage').select_option('In progress')
+                expect(page.locator('#milestones')).to_contain_text('In progress 1')
+                page.reload()
+                page.locator('#saved-count').click()
+                expect(page.get_by_label('Contribution stage')).to_have_value('In progress')
+                saved = page.locator('#saved-list .starter')
+                expect(saved.locator('summary')).not_to_contain_text('at last check')
+                expect(saved.locator('summary')).to_contain_text('1/3')
+                saved.locator('summary').click()
+                expect(saved.get_by_role('checkbox').first).to_be_checked()
+                page.get_by_role('button', name='Try Python testing', exact=True).click()
+                expect(page.locator('#results .save-issue').first).to_have_text('Unsave issue')
+                page.route('**/api/v1/search/*/start', lambda route: route.fulfill(json={
+                    'state': 'closed', 'assignees': 0, 'guide': None}))
+                saved.get_by_role('button', name='Check GitHub now').click()
+                expect(starter.locator('summary')).to_contain_text('Closed at last check')
+                page.route('**/api/v1/search/*/start', lambda route: route.fulfill(
+                    status=503, json={'detail': 'GitHub request limit reached.'}))
+                saved.get_by_role('button', name='Check GitHub now').click()
+                expect(starter.locator('summary')).to_contain_text('Closed at last check · Refresh failed')
+                expect(saved.get_by_role('status')).to_contain_text('GitHub request limit reached.')
+                saved.get_by_role('checkbox').nth(1).check()
+                expect(starter.locator('summary')).to_contain_text('2/3')
+                saved.get_by_role('checkbox').nth(1).uncheck()
+                page.locator('#saved-list .save-issue').click()
+                expect(page.locator('#saved-count')).to_contain_text('Saved issues · 0')
+                page.locator('#results .save-issue').first.click()
+                page.locator('#saved-count').click()
                 page.locator('#next-page').click()
                 expect(page.locator('#page-status')).to_contain_text('Page 2')
                 second_ids = page.locator('#results h3').all_text_contents()
@@ -534,8 +576,17 @@ def run_v2_ui_smoke(channel=None):
                 page.locator('#previous-page').click()
                 expect(page.locator('#page-status')).to_contain_text('Page 1')
                 page.get_by_text('Why this score?', exact=True).first.click()
+                expect(starter.locator('summary')).to_contain_text('Closed at last check')
+                expect(starter.locator('summary')).to_contain_text('1/3')
                 expect(page.locator('#results article').first.locator('meter')).to_have_count(5)
                 expect(page.locator('#results article').first).to_contain_text('assignees · snapshot')
+                page.locator('#workshop summary').click()
+                collection = page.get_by_label('Repository collection')
+                collection.select_option(label='Rust projects')
+                page.get_by_role('button', name='Apply filters', exact=True).click()
+                expect(page.locator('#result-count')).to_have_text('1 results')
+                expect(page.locator('#results')).to_contain_text(fixtures['rs_title'])
+                collection.select_option('')
                 page.get_by_label('Repository language', exact=True).fill('Rust')
                 page.get_by_label('Unassigned only', exact=True).check()
                 page.get_by_label('Good first issue label only', exact=True).check()
@@ -548,7 +599,12 @@ def run_v2_ui_smoke(channel=None):
                 page.get_by_role('button', name='Apply filters', exact=True).click()
                 # Fixed snapshot is older than seven days on the project test date.
                 expect(page.locator('#result-count')).to_have_text('0 results')
-                page.get_by_label('Updated within', exact=True).select_option('')
+                page.get_by_role('button', name='Remove Updated within 7 days').click()
+                expect(page.locator('#results')).to_contain_text(fixtures['rs_title'])
+                expect(page.locator('#max-age')).to_have_value('')
+                expect(page.locator('#language')).to_have_value('Rust')
+                expect(page.locator('#unassigned')).to_be_checked()
+                expect(page.locator('#good-first')).to_be_checked()
                 page.get_by_label('Search issues', exact=True).fill('cargo')
                 page.get_by_label('Search mode', exact=True).select_option('keyword')
                 pending = []
@@ -562,6 +618,12 @@ def run_v2_ui_smoke(channel=None):
                 page.unroute('**/api/v1/search?*', hold_search)
                 expect(page.locator('#results-heading')).to_have_text('Search results')
                 expect(page.locator('#result-count')).to_have_text('1 results')
+                page.locator('#language').fill('Python')
+                page.get_by_role('button', name='Apply filters', exact=True).click()
+                page.get_by_role('button', name='Remove Python', exact=True).click()
+                expect(page.locator('#results')).to_contain_text(fixtures['rs_title'])
+                expect(page.locator('#query')).to_have_value('cargo')
+                expect(page.locator('#mode')).to_have_value('keyword')
 
                 def send(message):
                     page.locator('#message').fill(message)
@@ -604,9 +666,49 @@ def run_v2_ui_smoke(channel=None):
                 page.screenshot(path=str(output/'mobile.png'), full_page=True)
                 page.locator('#reset-session').click()
                 expect(page.locator('#notice')).to_contain_text('Session reset')
+                expect(page.locator('#saved-count')).to_contain_text('Saved issues · 0')
                 expect(page.locator('#profile-summary')).to_be_hidden()
                 expect(page.locator('#agent-answer')).to_be_hidden()
                 assert page.request.get(f'{base_url}/api/v1/recommend/{old_profile}').status == 404
+                expect(page.locator('#mode')).to_have_value('global')
+                def global_page(route):
+                    number = 2 if 'page=2' in route.request.url else 1
+                    route.fulfill(json={'has_more': number == 1, 'results': [{
+                        'github_id': 100 + number, 'number': number, 'repo': 'outside/project',
+                        'html_url': f'https://github.com/outside/project/issues/{number}',
+                        'title': f'Outside issue {number}', 'labels': [], 'assignee_count': 0}]})
+                page.route('**/api/v1/search/global?*', global_page)
+                page.locator('#query').fill('documentation')
+                page.get_by_role('button', name='Search', exact=True).click()
+                expect(page.locator('#results')).to_contain_text('Outside issue 1')
+                expect(page.locator('#results .score')).to_have_count(0)
+                page.locator('#results .save-issue').click()
+                page.locator('#next-page').click()
+                expect(page.locator('#results')).to_contain_text('Outside issue 2')
+                page.reload()
+                page.locator('#saved-count').click()
+                expect(page.locator('#saved-list')).to_contain_text('Outside issue 1')
+                batches = []
+                def global_matches(route):
+                    batches.append(route.request.url)
+                    route.fulfill(json={'language': 'Python', 'topic': 'pytest', 'recommendations': [
+                        {'github_id': 200+n, 'number': n, 'repo': 'outside/tests',
+                         'html_url': f'https://github.com/outside/tests/issues/{n}',
+                         'title': f'Improve test {n}', 'labels': [], 'explanation': 'Issue mentions pytest.',
+                         'score_components': {'cosine': .8}, 'score_weights': {'cosine': .45}}
+                        for n in range(1, 12)]})
+                page.route('**/api/v1/recommend/*/global*', global_matches)
+                page.locator('#skills').fill('Python, pytest')
+                page.locator('#global-matches').click()
+                expect(page.locator('#results-heading')).to_have_text('Global matches for your profile')
+                expect(page.locator('#results')).to_contain_text('Issue mentions pytest.')
+                page.locator('#next-page').click()
+                expect(page.locator('#results')).to_contain_text('Improve test 11')
+                assert len(batches) == 1
+                page.locator('#unassigned').check()
+                page.get_by_role('button', name='Apply filters', exact=True).click()
+                expect(page.locator('#page-status')).to_contain_text('Page 1')
+                assert len(batches) == 2 and 'unassigned_only=true' in batches[-1]
                 assert not attempts and not blocked and not errors
             finally:
                 browser.close()
