@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.api.search import public_candidates
-from contribmatch.services.global_matches import LANGUAGES, discovery_terms, rank_public, secondary_language
+from contribmatch.services.global_matches import LANGUAGES, discovery_terms, learning_terms, rank_public, secondary_language
 from contribmatch.services.profile import get_profile
 from contribmatch.services.repository_health import apply_repository_health
 
@@ -21,7 +21,8 @@ router = APIRouter()
 async def global_recommendations(request: Request, profile_id: int = Path(gt=0, lt=2**63),
                                  language: str = Query('', max_length=60, pattern=r'^[\w .+#-]*$'),
                                  max_age_days: int | None = Query(None, ge=1, le=365),
-                                 unassigned_only: bool = False, good_first_issue_only: bool = False):
+                                 unassigned_only: bool = False, good_first_issue_only: bool = False,
+                                 learning_target: str | None = Query(None, min_length=1, max_length=60)):
     state = request.app.state
 
     def read_profile():
@@ -35,30 +36,39 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
 
     profile = await run_in_threadpool(read_profile)
     explicit_language = language.strip()
-    language, topic = discovery_terms(profile, explicit_language, good_first_issue_only)
-    alternative = secondary_language(profile, language, explicit_language)
+    if learning_target is not None:
+        try:
+            learning_target, language, topic = learning_terms(learning_target, explicit_language)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        alternative = ''
+    else:
+        language, topic = discovery_terms(profile, explicit_language, good_first_issue_only)
+        alternative = secondary_language(profile, language, explicit_language)
 
     def rank(items):
         with state.search_lock:
             try:
-                return rank_public(profile, items, state.encoder, language)
+                return rank_public(profile, items, state.encoder, language, learning_target=learning_target or '')
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(503, 'Local ranking unavailable. Try Global GitHub search.') from None
 
-    async def fetch(search_topic, search_language, page_size):
+    async def fetch(search_topic, search_language, page_size, *, beginner_only=good_first_issue_only):
         async def load():
             return await public_candidates(search_topic, 1, search_language, max_age_days,
-                                           unassigned_only, good_first_issue_only, per_page=page_size,
+                                           unassigned_only, beginner_only, per_page=page_size,
                                            cooldown=state.github_search_cooldown)
 
         if not search_language or search_language in LANGUAGES.values():
-            key = (search_topic, search_language, max_age_days, unassigned_only, good_first_issue_only, page_size)
+            key = (search_topic, search_language, max_age_days, unassigned_only, beginner_only, page_size)
             return await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
         return await load()
 
-    primary = await fetch(topic, language, 30)
+    primary = await fetch(topic, language, 30, beginner_only=bool(learning_target) or good_first_issue_only)
     items, incomplete = primary['results'], primary['incomplete']
     searches = [{'language': language, 'topic': topic}]
+    if learning_target:
+        searches[0]['good_first_issue_only'] = True
     if alternative and not incomplete:
         try:
             extra = await asyncio.wait_for(fetch('', alternative, 10), timeout=5)
@@ -76,15 +86,22 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
             searches.append({'language': alternative, 'topic': ''})
     ranked = await run_in_threadpool(rank, items)
     # Spend at most two search calls, including the existing empty-pool fallback.
-    if not ranked and not incomplete and not alternative and topic and (language or good_first_issue_only):
+    if learning_target and not ranked and not incomplete and not good_first_issue_only:
+        fallback = await fetch(topic, language, 30, beginner_only=False)
+        ranked = await run_in_threadpool(rank, fallback['results'])
+        incomplete = fallback['incomplete']
+        searches.append({'language': language, 'topic': topic, 'good_first_issue_only': False})
+    elif not learning_target and not ranked and not incomplete and not alternative and topic and (language or good_first_issue_only):
         topic = ''
         fallback = await fetch(topic, language, 30)
         ranked = await run_in_threadpool(rank, fallback['results'])
         incomplete = fallback['incomplete']
         searches.append({'language': language, 'topic': topic})
-    return {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
-            'language': language,
-            'topic': topic, 'incomplete': incomplete, 'discovery_queries': searches}
+    result = {'recommendations': await apply_repository_health(ranked, cache=state.repository_health_cache),
+              'language': language, 'topic': topic, 'incomplete': incomplete, 'discovery_queries': searches}
+    if learning_target:
+        result['learning_target'] = learning_target
+    return result
 
 
 @router.get('/recommend/{profile_id}', response_model=RecommendationResponse)
