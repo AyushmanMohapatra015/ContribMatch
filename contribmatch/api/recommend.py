@@ -69,19 +69,26 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
             return await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
         return await load()
 
+    async def fetch_optional(search_topic, search_language, page_size, *, beginner_only=good_first_issue_only):
+        try:
+            return await asyncio.wait_for(
+                fetch(search_topic, search_language, page_size, beginner_only=beginner_only), timeout=5,
+            )
+        except TimeoutError:
+            return None
+        except HTTPException as exc:
+            if exc.status_code not in (502, 503):
+                raise
+            return None
+
     primary = await fetch(topic, language, 30, beginner_only=bool(learning_target) or good_first_issue_only)
     items, incomplete = primary['results'], primary['incomplete']
     searches = [{'language': language, 'topic': topic}]
     if learning_target:
         searches[0]['good_first_issue_only'] = True
     if alternative and not incomplete:
-        try:
-            extra = await asyncio.wait_for(fetch('', alternative, 10), timeout=5)
-        except TimeoutError:
-            incomplete = True
-        except HTTPException as exc:
-            if exc.status_code not in (502, 503):
-                raise
+        extra = await fetch_optional('', alternative, 10)
+        if extra is None:
             incomplete = True
         else:
             # Reserve room for the alternate language before taking more primary hits.
@@ -90,18 +97,22 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
             incomplete = extra['incomplete']
             searches.append({'language': alternative, 'topic': ''})
     ranked = await run_in_threadpool(rank, items)
-    # Spend at most two search calls, including the existing empty-pool fallback.
-    if learning_target and not ranked and not incomplete and not good_first_issue_only:
-        fallback = await fetch(topic, language, 30, beginner_only=False)
-        ranked = await run_in_threadpool(rank, fallback['results'])
-        incomplete = fallback['incomplete']
-        searches.append({'language': language, 'topic': topic, 'good_first_issue_only': False})
-    elif not learning_target and not ranked and not incomplete and not alternative and topic and (language or good_first_issue_only):
-        topic = ''
-        fallback = await fetch(topic, language, 30)
-        ranked = await run_in_threadpool(rank, fallback['results'])
-        incomplete = fallback['incomplete']
-        searches.append({'language': language, 'topic': topic})
+    # Retry the primary language once if every completed query had no usable matches.
+    can_broaden = not good_first_issue_only if learning_target else bool(topic and (language or good_first_issue_only))
+    if not ranked and not incomplete and can_broaden:
+        fallback_topic = topic if learning_target else ''
+        fallback = await fetch_optional(fallback_topic, language, 30,
+                                        beginner_only=False if learning_target else good_first_issue_only)
+        if fallback is None:
+            incomplete = True
+        else:
+            topic = fallback_topic
+            ranked = await run_in_threadpool(rank, fallback['results'])
+            incomplete = fallback['incomplete']
+            query = {'language': language, 'topic': topic}
+            if learning_target:
+                query['good_first_issue_only'] = False
+            searches.append(query)
     ranked = await apply_repository_health(ranked, cache=state.repository_health_cache)
     if order == 'diverse':
         ranked = diversify_top_repositories(ranked)
