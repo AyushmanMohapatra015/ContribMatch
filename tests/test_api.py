@@ -429,6 +429,36 @@ class APITests(unittest.TestCase):
             self.assertEqual(len(partial['recommendations']), 30)
             self.assertEqual(fetch.call_count, 5)
 
+    def test_empty_multilingual_discovery_broadens_the_primary_language_once(self):
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest, Rust'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(github_id=46, repo='team/python', html_url='https://github.com/team/python/issues/46',
+                   title='Add tests', labels=['good first issue'], snippet='', comments_count=0, assignee_count=0)
+        empty = dict(results=[], incomplete=False)
+        with patch('contribmatch.api.recommend.public_candidates', side_effect=[
+            empty, empty, dict(results=[hit], incomplete=False), empty, empty, HTTPException(503),
+        ]) as fetch:
+            filters = dict(max_age_days=10, unassigned_only=True, good_first_issue_only=True)
+            result = self.client.get(path, params=filters).json()
+            self.assertEqual([item['github_id'] for item in result['recommendations']], [46])
+            self.assertEqual(result['topic'], '')
+            self.assertEqual(result['discovery_queries'], [
+                {'language': 'Python', 'topic': 'pytest'}, {'language': 'Rust', 'topic': ''},
+                {'language': 'Python', 'topic': ''},
+            ])
+            self.assertEqual([call.args for call in fetch.call_args_list], [
+                ('pytest', 1, 'Python', 10, True, True), ('', 1, 'Rust', 10, True, True),
+                ('', 1, 'Python', 10, True, True),
+            ])
+
+            deferred = self.client.get(path, params=dict(filters, max_age_days=20))
+            self.assertEqual(deferred.status_code, 200, deferred.text)
+            self.assertTrue(deferred.json()['incomplete'])
+            self.assertEqual(deferred.json()['recommendations'], [])
+            self.assertEqual(deferred.json()['topic'], 'pytest')
+            self.assertEqual(fetch.call_count, 6)
+
     def test_global_learning_target_preserves_topic_when_broadening_and_ranks_for_practice(self):
         self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
         profile = self.client.post('/api/v1/profiles', json={

@@ -38,8 +38,10 @@ personalized recommendations require an embedded profile.
 When the profile states two supported languages and the language filter is
 blank, discovery searches the second language too. Both searches use the
 selected freshness, assignment, and beginner-label filters. The combined
-batch still ranks up to 30 issues. See the [product roadmap](planning/NEXT_ROADMAP.md)
-for upcoming work.
+batch still ranks up to 30 issues. If both searches complete without usable
+matches, one final search removes the inferred topic while keeping the primary
+language and explicit filters. A failed optional search marks results as
+incomplete. See the [product roadmap](planning/NEXT_ROADMAP.md) for upcoming work.
 
 The first five global matches favor a choice of repositories when scores are
 close. After two entries from one repository, a result from another repository
