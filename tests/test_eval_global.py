@@ -1,10 +1,45 @@
 import unittest
 from unittest.mock import patch
 
+from contribmatch.eval.capture_global_live import capture as capture_live, review_packet
 from contribmatch.eval.label import batch_questions
 from contribmatch.eval.prepare_global import capture
 from contribmatch.eval.run import evaluate
 from test_search import Encoder
+
+
+class LiveGlobalEvaluationTests(unittest.TestCase):
+    @patch('contribmatch.api.recommend.apply_repository_health', side_effect=lambda rows, **_: rows)
+    def test_blind_packet_keeps_secondary_hits_beyond_the_ranker_limit(self, _):
+        def item(number):
+            return dict(github_id=number, title=f'Update tool {number}',
+                        html_url=f'https://github.com/example/project/issues/{number}',
+                        labels=[], snippet='', assignee_count=0, comments_count=0,
+                        updated_at=None, repo='example/project')
+
+        async def search(topic, page, language, *_args, per_page, cooldown):
+            start = 1 if language == 'Python' else 30
+            rows = [item(number) for number in range(start, start + per_page)]
+            return dict(results=rows, incomplete=False, has_more=True)
+
+        bundle = capture_live(Encoder(), search=search)
+        self.assertEqual(bundle['github_primary_top_five'], [1, 2, 3, 4, 5])
+        self.assertEqual(bundle['secondary_only_ids'], list(range(31, 40)))
+        self.assertEqual(len(bundle['endpoint']['recommendations']), 30)
+        self.assertEqual(sorted(bundle['review_order']), list(range(1, 40)))
+        self.assertNotEqual(bundle['review_order'], sorted(bundle['review_order']))
+        packet = review_packet(bundle)
+        self.assertEqual(packet.count('https://github.com/example/project/issues/30\n'), 1)
+        self.assertIn('https://github.com/example/project/issues/29\n', packet)
+        self.assertNotIn('match_score', packet)
+        self.assertNotIn('GitHub order', packet)
+
+    def test_live_capture_rejects_partial_discovery(self):
+        async def search(*args, **kwargs):
+            return dict(results=[], incomplete=True, has_more=False)
+
+        with self.assertRaisesRegex(ValueError, 'Incomplete GitHub discovery'):
+            capture_live(Encoder(), search=search)
 
 
 class GlobalEvaluationTests(unittest.IsolatedAsyncioTestCase):
