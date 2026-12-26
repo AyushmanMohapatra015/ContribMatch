@@ -1,5 +1,6 @@
 """Bounded observations of public repository activity and issue replies."""
 import asyncio
+import copy
 from datetime import datetime, timedelta, timezone
 
 from contribmatch.services.contribution_brief import repository_availability
@@ -21,6 +22,10 @@ def timestamp(value):
     return parsed if parsed.tzinfo else None
 
 
+def _utc_iso(value):
+    return value.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
 def _canonical_issue_url(url, repo, number):
     if not isinstance(url, str) or not url.isascii():
         return False
@@ -29,12 +34,14 @@ def _canonical_issue_url(url, repo, number):
 
 def _canonical_comment_url(url, repo, number):
     if not isinstance(url, str) or not url.isascii():
-        return False
+        return None
     prefix = f'https://github.com/{repo}/issues/{number}#issuecomment-'
     if not url.lower().startswith(prefix.lower()):
-        return False
+        return None
     suffix = url[len(prefix):]
-    return bool(suffix) and suffix.isdecimal() and not suffix.startswith('0')
+    if not suffix or not suffix.isdecimal() or suffix.startswith('0'):
+        return None
+    return f'{prefix}{suffix}'
 
 
 def _valid_issue(issue, repo, now):
@@ -62,12 +69,13 @@ def _valid_issue(issue, repo, now):
 
 def _classify_comment(comment, repo, number, author, created, now):
     if not isinstance(comment, dict):
-        return 'invalid'
-    if not _canonical_comment_url(comment.get('html_url'), repo, number):
-        return 'invalid'
+        return 'invalid', None
+    canonical_url = _canonical_comment_url(comment.get('html_url'), repo, number)
+    if canonical_url is None:
+        return 'invalid', None
     user = comment.get('user')
     if not isinstance(user, dict):
-        return 'invalid'
+        return 'invalid', None
     login = user.get('login')
     actor_type = user.get('type')
     association = comment.get('author_association')
@@ -76,12 +84,12 @@ def _classify_comment(comment, repo, number, author, created, now):
             or not isinstance(actor_type, str) or actor_type not in COMMENT_ACTOR_TYPES
             or not isinstance(association, str) or not association.strip()
             or sent is None or sent < created or sent > now):
-        return 'invalid'
+        return 'invalid', None
     if (association in MAINTAINER_ASSOCIATIONS and actor_type == 'User'
             and login.casefold() != author.casefold()
             and timedelta(0) <= sent - created <= timedelta(days=7)):
-        return 'timely_member_reply'
-    return 'non_qualifying'
+        return 'timely_member_reply', canonical_url
+    return 'non_qualifying', None
 
 
 async def observe(repo, now):
@@ -90,9 +98,11 @@ async def observe(repo, now):
         if repository_availability(metadata, repo) != 'no_conflict_observed':
             return None
         pushed = timestamp(metadata.get('pushed_at'))
+        verified_pushed = pushed if pushed is not None and pushed <= now else None
         issues = await client.recent_repository_issues(repo)
         inspected = evaluated = timely = 0
         seen_numbers = set()
+        inspected_issues = []
         for issue in issues if isinstance(issues, list) else ():
             candidate = _valid_issue(issue, repo, now)
             if candidate is None:
@@ -103,24 +113,46 @@ async def observe(repo, now):
             seen_numbers.add(number)
             comments, complete = await client.first_issue_comments(repo, number)
             inspected += 1
-            quick_reply = False
+            first_reply_url = None
             page_assessable = isinstance(comments, list)
             if page_assessable:
                 for comment in comments:
-                    status = _classify_comment(comment, repo, number, author, created, now)
+                    status, reply_url = _classify_comment(comment, repo, number, author, created, now)
                     if status == 'timely_member_reply':
-                        quick_reply = True
-                        break
-                    if status == 'invalid':
+                        if first_reply_url is None:
+                            first_reply_url = reply_url
+                    elif status == 'invalid':
                         page_assessable = False
-            if quick_reply or (complete is True and page_assessable):
+            coverage = 'complete' if complete is True and page_assessable else 'partial'
+            if first_reply_url is not None:
+                outcome = 'timely_member_reply'
                 evaluated += 1
-                timely += int(quick_reply)
+                timely += 1
+            elif coverage == 'complete':
+                outcome = 'no_timely_member_reply_observed'
+                evaluated += 1
+            else:
+                outcome = 'not_assessable'
+            inspected_issues.append({
+                'issue_url': f'https://github.com/{repo}/issues/{number}',
+                'outcome': outcome,
+                'comments_coverage': coverage,
+                'reply_url': first_reply_url,
+            })
             # Even when a comment page is incomplete, bound the API calls.
             if inspected == 2:
                 break
-        return {'recent_push': pushed is not None and timedelta(0) <= now - pushed <= timedelta(days=90),
-                'sampled_issues': evaluated, 'replied_within_week': timely}
+        return {
+            'recent_push': verified_pushed is not None and now - verified_pushed <= timedelta(days=90),
+            'sampled_issues': evaluated,
+            'replied_within_week': timely,
+            'observed_at': _utc_iso(now),
+            'sources': {
+                'repository_url': f'https://github.com/{repo}',
+                'pushed_at': _utc_iso(verified_pushed) if verified_pushed is not None else None,
+                'issues': inspected_issues,
+            },
+        }
 
 
 async def apply_repository_health(ranked, *, cache=None):
@@ -153,7 +185,7 @@ async def apply_repository_health(ranked, *, cache=None):
         item['score_weights'] = {**{key: weight * (1 - boost) for key, weight in item['score_weights'].items()},
                                  **weights}
         item['match_score'] += (1 - item['match_score']) * boost
-        item['repository_health'] = evidence
+        item['repository_health'] = copy.deepcopy(evidence)
         if evidence['recent_push']:
             item['explanation'] += ' The repository had a push in the past 90 days.'
         if count:

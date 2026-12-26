@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -47,7 +47,7 @@ def _comment(number, comment_id=101, repo='example/project', **overrides):
 
 class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_human_repository_members_count_and_sample_is_bounded(self):
-        now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 21, 5, 30, tzinfo=timezone(timedelta(hours=5, minutes=30)))
         with patch('contribmatch.services.repository_health.GitHubClient') as client:
             github = client.return_value.__aenter__.return_value
             github.get_repository = AsyncMock(return_value=_metadata('Example/Project'))
@@ -66,7 +66,30 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                 ], True),
             ])
             signal = await observe('example/project', now)
-            self.assertEqual(signal, dict(recent_push=True, sampled_issues=2, replied_within_week=1))
+            self.assertEqual(signal, {
+                'recent_push': True,
+                'sampled_issues': 2,
+                'replied_within_week': 1,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/2',
+                            'outcome': 'timely_member_reply',
+                            'comments_coverage': 'complete',
+                            'reply_url': 'https://github.com/example/project/issues/2#issuecomment-10',
+                        },
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/3',
+                            'outcome': 'no_timely_member_reply_observed',
+                            'comments_coverage': 'complete',
+                            'reply_url': None,
+                        },
+                    ],
+                },
+            })
             self.assertEqual(github.first_issue_comments.await_count, 2)
 
     async def test_metadata_identity_and_flags_must_be_verified_before_reading_issues(self):
@@ -135,7 +158,22 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
             github.recent_repository_issues = AsyncMock(return_value=malformed_issues)
             github.first_issue_comments = AsyncMock(return_value=(malformed_comments, True))
             signal = await observe('example/project', now)
-            self.assertEqual(signal, dict(recent_push=False, sampled_issues=0, replied_within_week=0))
+            self.assertEqual(signal, {
+                'recent_push': False,
+                'sampled_issues': 0,
+                'replied_within_week': 0,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': None,
+                    'issues': [{
+                        'issue_url': 'https://github.com/example/project/issues/21',
+                        'outcome': 'not_assessable',
+                        'comments_coverage': 'partial',
+                        'reply_url': None,
+                    }],
+                },
+            })
             github.first_issue_comments.assert_awaited_once_with('example/project', 21)
 
     async def test_canonical_urls_deduplication_and_two_read_cap(self):
@@ -167,30 +205,70 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                 ([_comment(9, 5)], True),
             ])
             signal = await observe('example/project', now)
-            self.assertEqual(signal, dict(recent_push=True, sampled_issues=1, replied_within_week=1))
+            self.assertEqual(signal, {
+                'recent_push': True,
+                'sampled_issues': 1,
+                'replied_within_week': 1,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/8',
+                            'outcome': 'not_assessable',
+                            'comments_coverage': 'partial',
+                            'reply_url': None,
+                        },
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/9',
+                            'outcome': 'timely_member_reply',
+                            'comments_coverage': 'complete',
+                            'reply_url': 'https://github.com/example/project/issues/9#issuecomment-5',
+                        },
+                    ],
+                },
+            })
             self.assertEqual([call.args for call in github.first_issue_comments.await_args_list], [
                 ('example/project', 8), ('example/project', 9),
             ])
 
-    async def test_complete_incomplete_and_malformed_comment_page_classification(self):
+    async def test_complete_incomplete_malformed_and_multiple_reply_provenance(self):
         now = datetime(2026, 12, 21, tzinfo=timezone.utc)
         cases = [
             # Complete empty list is an assessable negative sample.
-            (([], True), (1, 0)),
+            (([], True), (1, 0), 'no_timely_member_reply_observed', 'complete', None),
             # Incomplete or non-bool-True flags never count as negative.
-            (([], False), (0, 0)),
-            (([], 'false'), (0, 0)),
-            (([], 1), (0, 0)),
-            (([], None), (0, 0)),
+            (([], False), (0, 0), 'not_assessable', 'partial', None),
+            (([], 'false'), (0, 0), 'not_assessable', 'partial', None),
+            (([], 1), (0, 0), 'not_assessable', 'partial', None),
+            (([], None), (0, 0), 'not_assessable', 'partial', None),
             # Malformed row blocks negative conclusion even when complete=True.
-            (([_comment(2, 1, html_url='https://github.com/other/project/issues/2#issuecomment-1')], True), (0, 0)),
-            # Separately verified timely reply still counts positive despite malformed rows and incomplete page.
+            (([_comment(2, 1, html_url='https://github.com/other/project/issues/2#issuecomment-1')], True),
+             (0, 0), 'not_assessable', 'partial', None),
+            # Valid positive reply after malformed row on incomplete page stays positive with partial coverage.
             (([
                 _comment(2, 1, html_url='https://github.com/other/project/issues/2#issuecomment-1'),
                 _comment(2, 2),
-            ], False), (1, 1)),
+            ], False), (1, 1), 'timely_member_reply', 'partial',
+             'https://github.com/example/project/issues/2#issuecomment-2'),
+            # Malformed row AFTER a valid reply still prevents a false complete-coverage label.
+            (([
+                _comment(2, 10),
+                _comment(2, 11, user=None),
+            ], True), (1, 1), 'timely_member_reply', 'partial',
+             'https://github.com/example/project/issues/2#issuecomment-10'),
+            # Multiple valid replies choose the first in response order; non-qualifying replies never become reply_url.
+            (([
+                _comment(2, 30, user={'type': 'Bot', 'login': 'ci-bot'}),
+                _comment(2, 31, user={'type': 'User', 'login': 'Contributor'}),
+                _comment(2, 32, created_at='2026-12-10T00:00:00Z'),
+                _comment(2, 33),
+                _comment(2, 34),
+            ], True), (1, 1), 'timely_member_reply', 'complete',
+             'https://github.com/example/project/issues/2#issuecomment-33'),
         ]
-        for comment_response, expected in cases:
+        for comment_response, expected_counts, expected_outcome, expected_coverage, expected_reply_url in cases:
             with self.subTest(comment_response=comment_response):
                 with patch('contribmatch.services.repository_health.GitHubClient') as client:
                     github = client.return_value.__aenter__.return_value
@@ -198,18 +276,49 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                     github.recent_repository_issues = AsyncMock(return_value=[_issue(2)])
                     github.first_issue_comments = AsyncMock(return_value=comment_response)
                     signal = await observe('example/project', now)
-                    self.assertEqual((signal['sampled_issues'], signal['replied_within_week']), expected)
+                    self.assertEqual((signal['sampled_issues'], signal['replied_within_week']), expected_counts)
+                    self.assertEqual(signal['sources']['issues'], [{
+                        'issue_url': 'https://github.com/example/project/issues/2',
+                        'outcome': expected_outcome,
+                        'comments_coverage': expected_coverage,
+                        'reply_url': expected_reply_url,
+                    }])
+
+    async def test_no_eligible_issues_reports_empty_issue_sources(self):
+        now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+        with patch('contribmatch.services.repository_health.GitHubClient') as client:
+            github = client.return_value.__aenter__.return_value
+            github.get_repository = AsyncMock(return_value=_metadata())
+            github.recent_repository_issues = AsyncMock(return_value=[
+                _issue(1, pull_request={}),
+                _issue(2, created_at='2026-12-20T00:00:00Z'),  # too recent (<7 days)
+            ])
+            github.first_issue_comments = AsyncMock(return_value=([], True))
+            signal = await observe('example/project', now)
+            self.assertEqual(signal, {
+                'recent_push': True,
+                'sampled_issues': 0,
+                'replied_within_week': 0,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [],
+                },
+            })
+            github.first_issue_comments.assert_not_awaited()
 
     async def test_exact_window_boundaries_and_future_or_reversed_timestamps(self):
         now = datetime(2026, 12, 21, 0, 0, 0, tzinfo=timezone.utc)
 
-        # Push boundaries: exact 90 days (True), 90d+1s (False), future (False), naive (False).
-        for pushed_at, expected_push in [
-            ('2026-09-22T00:00:00Z', True),
-            ('2026-09-21T23:59:59Z', False),
-            ('2026-12-21T00:00:01Z', False),
-            ('2026-12-20T00:00:00', False),
-            ('2026-12-20T00:00:00+25:00', False),
+        # Push boundaries: exact 90 days (True + UTC), 90d+1s (False + verified old UTC),
+        # future/naive/invalid (False + None).
+        for pushed_at, expected_push, expected_pushed_iso in [
+            ('2026-09-22T05:30:00+05:30', True, '2026-09-22T00:00:00Z'),
+            ('2026-09-21T23:59:59Z', False, '2026-09-21T23:59:59Z'),
+            ('2026-12-21T00:00:01Z', False, None),
+            ('2026-12-20T00:00:00', False, None),
+            ('2026-12-20T00:00:00+25:00', False, None),
         ]:
             with self.subTest(pushed_at=pushed_at):
                 with patch('contribmatch.services.repository_health.GitHubClient') as client:
@@ -218,6 +327,7 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                     github.recent_repository_issues = AsyncMock(return_value=[])
                     signal = await observe('example/project', now)
                     self.assertEqual(signal['recent_push'], expected_push)
+                    self.assertEqual(signal['sources']['pushed_at'], expected_pushed_iso)
 
         # Issue creation boundaries: 7d-1s (excluded), exact 7d (included), exact 90d (included),
         # 90d+1s (excluded), future (excluded).
@@ -238,7 +348,30 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                 ([_comment(3, 2, created_at='2026-09-29T05:30:00+05:30')], True),
             ])
             signal = await observe('example/project', now)
-            self.assertEqual(signal, dict(recent_push=True, sampled_issues=2, replied_within_week=2))
+            self.assertEqual(signal, {
+                'recent_push': True,
+                'sampled_issues': 2,
+                'replied_within_week': 2,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/2',
+                            'outcome': 'timely_member_reply',
+                            'comments_coverage': 'complete',
+                            'reply_url': 'https://github.com/example/project/issues/2#issuecomment-1',
+                        },
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/3',
+                            'outcome': 'timely_member_reply',
+                            'comments_coverage': 'complete',
+                            'reply_url': 'https://github.com/example/project/issues/3#issuecomment-2',
+                        },
+                    ],
+                },
+            })
             self.assertEqual([call.args for call in github.first_issue_comments.await_args_list], [
                 ('example/project', 2), ('example/project', 3),
             ])
@@ -285,7 +418,7 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
                     headers={'Link': '<https://api.github.com/repos/example/project/issues/2/comments?page=2>; rel="next"'},
                 )
             if request.url.path == '/repos/example/project/issues/3/comments':
-                return httpx.Response(200, json=[_comment(3, 20)])
+                return httpx.Response(200, json=[_comment(3, 20), _comment(3, 21)])
             raise AssertionError(f'Unexpected request: {request.url}')
 
         def make_client(**options):
@@ -297,7 +430,30 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
 
             requests.clear()
             signal = await observe('example/project', now)
-            self.assertEqual(signal, dict(recent_push=True, sampled_issues=1, replied_within_week=1))
+            self.assertEqual(signal, {
+                'recent_push': True,
+                'sampled_issues': 1,
+                'replied_within_week': 1,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/example/project',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/2',
+                            'outcome': 'not_assessable',
+                            'comments_coverage': 'partial',
+                            'reply_url': None,
+                        },
+                        {
+                            'issue_url': 'https://github.com/example/project/issues/3',
+                            'outcome': 'timely_member_reply',
+                            'comments_coverage': 'complete',
+                            'reply_url': 'https://github.com/example/project/issues/3#issuecomment-20',
+                        },
+                    ],
+                },
+            })
             self.assertEqual(requests, [
                 '/repos/example/project',
                 '/repos/example/project/issues',
@@ -329,16 +485,20 @@ class RepositoryHealthTests(unittest.IsolatedAsyncioTestCase):
             await apply_repository_health(make_ranked(), cache=cache)
             self.assertEqual(mock_observe.await_count, 2)
 
-        # Valid observation applies exact boost/explanation and is cached.
+        # Legacy three-field mock passes through without fabricated timestamps/citations, applies exact boost,
+        # and isolates cached dictionaries from caller mutation.
         valid_evidence = {'recent_push': True, 'sampled_issues': 2, 'replied_within_week': 1}
         with patch('contribmatch.services.repository_health.observe', AsyncMock(return_value=valid_evidence)) as mock_observe:
             boosted = await apply_repository_health(make_ranked(), cache=cache)
             expected_boost = 0.02 * 1.0 + 0.03 * 0.5
             self.assertAlmostEqual(boosted[0]['match_score'], 0.5 + 0.5 * expected_boost)
             self.assertEqual(boosted[0]['repository_health'], valid_evidence)
+            self.assertNotIn('observed_at', boosted[0]['repository_health'])
             self.assertIn('The repository had a push in the past 90 days.', boosted[0]['explanation'])
             self.assertIn('Repository members replied within 7 days on 1 of 2 sampled issues.', boosted[0]['explanation'])
-            await apply_repository_health(make_ranked(), cache=cache)
+            boosted[0]['repository_health']['recent_push'] = False
+            cached_again = await apply_repository_health(make_ranked(), cache=cache)
+            self.assertTrue(cached_again[0]['repository_health']['recent_push'])
             self.assertEqual(mock_observe.await_count, 1)
 
         # Caller cancellation propagates and closes the underlying GitHubClient.

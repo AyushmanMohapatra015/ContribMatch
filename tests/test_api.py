@@ -1130,6 +1130,105 @@ class APITests(unittest.TestCase):
             self.assertIsNone(items[0].get('repository_health'))
             observe_mock.assert_not_called()
 
+    def test_global_recommendations_repository_health_provenance_caches_cutoff_and_refreshes_after_expiry(self):
+        from contribmatch.services.github_cache import GitHubReadCache
+
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(github_id=7, repo='team/py', html_url='https://github.com/team/py/issues/7',
+                   title='Add pytest tests', labels=['good first issue'], snippet='',
+                   comments_count=0, assignee_count=0)
+        mono = [0.0]
+        current_now = [datetime(2026, 12, 21, 0, 0, 0, tzinfo=timezone.utc)]
+        requests = []
+
+        class FixedDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return current_now[0]
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == '/repos/team/py':
+                return httpx.Response(200, json={
+                    'full_name': 'Team/Py',
+                    'private': False,
+                    'archived': False,
+                    'disabled': False,
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                })
+            if request.url.path == '/repos/team/py/issues':
+                return httpx.Response(200, json=[{
+                    'number': 2,
+                    'html_url': 'https://github.com/Team/Py/issues/2',
+                    'created_at': '2026-12-01T00:00:00Z',
+                    'author_association': 'NONE',
+                    'user': {'type': 'User', 'login': 'contributor'},
+                }])
+            if request.url.path == '/repos/team/py/issues/2/comments':
+                return httpx.Response(200, json=[{
+                    'html_url': 'https://github.com/Team/Py/issues/2#issuecomment-10',
+                    'created_at': '2026-12-03T00:00:00Z',
+                    'author_association': 'MEMBER',
+                    'user': {'type': 'User', 'login': 'maintainer'},
+                    'body': 'private-feeling raw body must not leak',
+                }])
+            raise AssertionError(f'Unexpected GitHub health request: {request.url}')
+
+        def make_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        cache = GitHubReadCache(ttl=900, capacity=4, clock=lambda: mono[0], max_concurrent_loads=2)
+        with (patch.object(self.client.app.state, 'repository_health_cache', cache),
+              patch('contribmatch.api.recommend.public_candidates',
+                    return_value={'results': [hit], 'incomplete': False}),
+              patch('contribmatch.services.repository_health.GitHubClient', side_effect=make_client),
+              patch('contribmatch.services.repository_health.datetime', FixedDatetime)):
+            first = self.client.get(path)
+            self.assertEqual(first.status_code, 200, first.text)
+            first_item = first.json()['recommendations'][0]
+            expected_health = {
+                'recent_push': True,
+                'sampled_issues': 1,
+                'replied_within_week': 1,
+                'observed_at': '2026-12-21T00:00:00Z',
+                'sources': {
+                    'repository_url': 'https://github.com/team/py',
+                    'pushed_at': '2026-12-03T00:00:00Z',
+                    'issues': [{
+                        'issue_url': 'https://github.com/team/py/issues/2',
+                        'outcome': 'timely_member_reply',
+                        'comments_coverage': 'complete',
+                        'reply_url': 'https://github.com/team/py/issues/2#issuecomment-10',
+                    }],
+                },
+            }
+            self.assertEqual(first_item['repository_health'], expected_health)
+            self.assertNotIn('maintainer', str(first_item['repository_health']))
+            self.assertNotIn('raw body', str(first_item['repository_health']))
+            self.assertEqual(len(requests), 3)
+
+            # Repeated request before 900s TTL retains original cutoff/citations without extra GitHub calls.
+            mono[0] = 300.0
+            current_now[0] = datetime(2026, 12, 21, 0, 5, 0, tzinfo=timezone.utc)
+            cached = self.client.get(path)
+            self.assertEqual(cached.status_code, 200, cached.text)
+            cached_item = cached.json()['recommendations'][0]
+            self.assertEqual(cached_item['repository_health'], expected_health)
+            self.assertEqual(cached_item['match_score'], first_item['match_score'])
+            self.assertEqual(cached_item['explanation'], first_item['explanation'])
+            self.assertEqual(len(requests), 3)
+
+            # Request after 900s TTL expiry performs a fresh observation with the new cutoff.
+            mono[0] = 901.0
+            current_now[0] = datetime(2026, 12, 21, 0, 20, 0, tzinfo=timezone.utc)
+            refreshed = self.client.get(path)
+            self.assertEqual(refreshed.status_code, 200, refreshed.text)
+            refreshed_health = refreshed.json()['recommendations'][0]['repository_health']
+            self.assertEqual(refreshed_health['observed_at'], '2026-12-21T00:20:00Z')
+            self.assertEqual(refreshed_health['sources'], expected_health['sources'])
+            self.assertEqual(len(requests), 6)
+
 
 
 if __name__ == '__main__':
