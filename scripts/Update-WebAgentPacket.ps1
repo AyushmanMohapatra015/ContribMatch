@@ -19,7 +19,7 @@ function Get-ByteHash([byte[]]$Bytes) {
 function Read-AllowedFile([string]$RelativePath) {
     if ($RelativePath -notmatch '^[A-Za-z0-9_./-]+$' -or
         $RelativePath -match '(^|/)(\.{1,2}|\.git|\.venv[^/]*|__pycache__|data|\.env[^/]*)(/|$)' -or
-        [IO.Path]::GetExtension($RelativePath) -notin @('.py','.md','.toml','.ps1')) {
+        [IO.Path]::GetExtension($RelativePath) -notin @('.py','.md','.toml','.ps1','.html','.js','.css')) {
         throw "Not an allowed source/document path: $RelativePath"
     }
     $fullPath = [IO.Path]::GetFullPath((Join-Path $repoRoot $RelativePath))

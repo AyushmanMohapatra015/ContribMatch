@@ -1,5 +1,9 @@
 # T15 recommendation evaluation
 
+For the organizer runbook, blind reviewer instructions, beginner practice-session
+plan, blank templates, and decision rules, see the
+[evaluation study protocol](evaluation-study-protocol.md).
+
 ## V2-01 compact development batch
 
 The v1 AI-assisted development and held-out reports have already been inspected.
@@ -187,6 +191,11 @@ order among the eligible issues that both methods rank.
 .venv/Scripts/python.exe -m contribmatch.eval.run --data data/evaluation-v1/global-eval-dev.json --split dev
 ```
 
+If `data/evaluation-v1/global-eval-dev.json` already exists, skip `prepare_global`
+(it refuses to overwrite), copy the frozen file once per reviewer before running
+`eval.label` (omit `--assisted`, because `global_fixed_pool` requires `source=human`),
+and pass `--output <path>` to `eval.run` to write UTF-8 JSON directly.
+
 Give the reviewer the labeler prompt, where score and rank are hidden. The
 frozen JSON contains both ranking orders and should be kept separate from the
 review prompts. Reviewers can use the linked issue when the excerpt lacks
@@ -237,12 +246,17 @@ blocker. Leave both ratings blank for unanswered questions. Use `?` for
 uncertainty. Preserve the question numbers and use the capture that generated
 the packet. Rater identity and independence remain self-reported.
 
-After reviewers return their CSVs, run the report with their actual filenames.
+After reviewers return their CSVs for a fresh protocol v2 capture, run the report
+with their actual filenames (`report_global_live` writes JSON to stdout):
 
 ```powershell
-$reviewFolder = 'data/evaluation-v1/global-live-mixed-20261226T073818'
+$reviewFolder = 'data/evaluation-v1/global-live-mixed-<timestamp>'
 .\.venv\Scripts\python.exe -m contribmatch.eval.report_global_live "$reviewFolder/capture.json" "$reviewFolder/reviewer-01.csv" "$reviewFolder/reviewer-02.csv"
 ```
+
+An existing historical directory such as
+`data/evaluation-v1/global-live-mixed-20261226T073818` may be legacy v1; do not
+assume v2 binding or rewrite it (use `--allow-legacy-unbound` below if needed).
 
 The report shows counts per reviewer, `protocol_version`, `capture_id`, and
 `binding_status`, and keeps individual answers visible. Partial sheets are
