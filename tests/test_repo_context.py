@@ -36,9 +36,11 @@ class RepoContextClientTests(unittest.IsolatedAsyncioTestCase):
             root = await client.get_repo_context('owner/repo')
             self.assertTrue(root['truncated'])
             self.assertEqual(len(root['content'].splitlines()), 50)
+            self.assertEqual(root['entries'], [{'path': f'entry{n}', 'type': 'dir'} for n in range(50)])
             self.assertEqual(root['html_url'], 'https://github.com/owner/repo/tree/main')
             file = await client.get_repo_context('owner/repo', 'CONTRIBUTING.md')
             self.assertTrue(file['truncated'])
+            self.assertNotIn('entries', file)
             self.assertEqual(file['content'], '界'*1365)
             self.assertLessEqual(len(file['content'].encode()), 4096)
             self.assertEqual(file['html_url'], 'https://github.com/owner/repo/blob/main/CONTRIBUTING.md')
@@ -146,6 +148,137 @@ class RepoContextClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['content'], 'Run the tests before submitting a change.')
                 self.assertEqual(result['html_url'], f'https://github.com/owner/repo/blob/release%2Fnext/{path}')
                 self.assertFalse(result['truncated'])
+
+    async def test_root_entries_classify_links_keep_unicode_and_reject_line_separators_and_duplicates(self):
+        branch = 'release/v1#beta 日本語'
+        root_items = [
+            {'path': 'tests', 'type': 'dir', 'download_url': 'https://evil.example/ignored'},
+            {'path': 'README.md', 'type': 'file'},
+            {'path': 'документация', 'type': 'dir'},
+            {'path': '日本語.md', 'type': 'file'},
+            {'path': 'linked_docs', 'type': 'symlink', 'target': '../../secret'},
+            {'path': 'submod', 'type': 'file', 'submodule_git_url': 'https://evil.example/sub.git'},
+            {'path': 'ext_dir', 'type': 'dir', 'target': 'https://evil.example/dir'},
+        ]
+
+        def valid_handler(request):
+            if request.url.path == '/repos/owner/repo':
+                return httpx.Response(200, json=dict(metadata(), default_branch=branch))
+            self.assertEqual(request.url.params['ref'], branch)
+            return httpx.Response(200, json=root_items)
+
+        async with GitHubClient(token='', transport=httpx.MockTransport(valid_handler)) as client:
+            root = await client.get_repo_context('owner/repo')
+        self.assertFalse(root['truncated'])
+        self.assertEqual(root['html_url'],
+                         'https://github.com/owner/repo/tree/release%2Fv1%23beta%20%E6%97%A5%E6%9C%AC%E8%AA%9E')
+        self.assertEqual(root['entries'], [
+            {'path': 'tests', 'type': 'dir'},
+            {'path': 'README.md', 'type': 'file'},
+            {'path': 'документация', 'type': 'dir'},
+            {'path': '日本語.md', 'type': 'file'},
+            {'path': 'linked_docs', 'type': 'link'},
+            {'path': 'submod', 'type': 'link'},
+            {'path': 'ext_dir', 'type': 'link'},
+        ])
+        self.assertIn('link (not followed): linked_docs', root['content'])
+        self.assertIn('dir: документация', root['content'])
+        self.assertNotIn('evil.example', root['content'])
+
+        # Text >4096 bytes with <=50 entries must truncate content cleanly at UTF-8 boundary and mark truncated=True.
+        long_items = [{'path': f'界_{idx}_' + ('a' * 180), 'type': 'file'} for idx in range(30)]
+        async with GitHubClient(token='', transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json=metadata() if request.url.path == '/repos/owner/repo' else long_items))) as client:
+            long_root = await client.get_repo_context('owner/repo')
+        self.assertTrue(long_root['truncated'])
+        self.assertLessEqual(len(long_root['content'].encode('utf-8')), 4096)
+        self.assertEqual(len(long_root['entries']), 30)
+
+        # Unicode line separators, DEL/C1 controls, and conflicting/duplicate names are rejected.
+        bad_payloads = [
+            [{'path': 'innocent\u2028dir: tests', 'type': 'file'}],
+            [{'path': 'innocent\u2029file: README.md', 'type': 'file'}],
+            [{'path': 'innocent\u0085dir: docs', 'type': 'file'}],
+            [{'path': 'innocent\x7fdir: tests', 'type': 'file'}],
+            [{'path': 'tests', 'type': 'dir'}, {'path': 'tests', 'type': 'file'}],
+            [{'path': 'tests', 'type': 'dir'}, {'path': 'tests', 'type': 'link'}],
+        ]
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                async with GitHubClient(token='', transport=httpx.MockTransport(
+                        lambda request, p=payload: httpx.Response(
+                            200, json=metadata() if request.url.path == '/repos/owner/repo' else p))) as client:
+                    with self.assertRaises(GitHubError):
+                        await client.get_repo_context('owner/repo')
+
+        # Unsafe default branch names are rejected before reading contents.
+        for bad_branch in ('../evil', 'main/..', '/main', 'main/', 'a//b', 'main\u2028', 'main\\x'):
+            with self.subTest(bad_branch=bad_branch):
+                calls = []
+
+                def bad_branch_handler(request, b=bad_branch):
+                    calls.append(request.url.path)
+                    return httpx.Response(200, json=dict(metadata(), default_branch=b))
+
+                async with GitHubClient(token='', transport=httpx.MockTransport(bad_branch_handler)) as client:
+                    with self.assertRaises(GitHubError):
+                        await client.get_repo_context('owner/repo')
+                self.assertEqual(calls, ['/repos/owner/repo'])
+
+    async def test_contribution_guide_url_canonical_validation(self):
+        valid_urls = [
+            ('https://github.com/owner/repo/blob/main/CONTRIBUTING.md',
+             'https://github.com/owner/repo/blob/main/CONTRIBUTING.md'),
+            ('https://github.com/Owner/Repo/blob/main/.github/CONTRIBUTING.md',
+             'https://github.com/owner/repo/blob/main/.github/CONTRIBUTING.md'),
+            ('https://github.com/owner/repo/blob/release/next/docs/CONTRIBUTING.md',
+             'https://github.com/owner/repo/blob/release/next/docs/CONTRIBUTING.md'),
+            ('https://github.com/owner/repo/blob/release%2Fnext/.github/CONTRIBUTING.md',
+             'https://github.com/owner/repo/blob/release%2Fnext/.github/CONTRIBUTING.md'),
+            ('https://github.com/owner/repo/blob/release/v1%23beta/docs/CONTRIBUTING.md',
+             'https://github.com/owner/repo/blob/release/v1%23beta/docs/CONTRIBUTING.md'),
+        ]
+        for candidate, expected in valid_urls:
+            with self.subTest(candidate=candidate):
+                calls = []
+
+                def handler(request, url=candidate):
+                    calls.append(request.url.path)
+                    return httpx.Response(200, json={'files': {'contributing': {'html_url': url}}})
+
+                async with GitHubClient(token='', transport=httpx.MockTransport(handler)) as client:
+                    self.assertEqual(await client.contribution_guide_url('owner/repo'), expected)
+                self.assertEqual(calls, ['/repos/owner/repo/community/profile'])
+
+        invalid_urls = [
+            'https://[github.com/owner/repo/blob/main/CONTRIBUTING.md',
+            'https://[invalid]/owner/repo/blob/main/CONTRIBUTING.md',
+            'https://github.com.evil.example/owner/repo/blob/main/CONTRIBUTING.md',
+            'https://user@github.com/owner/repo/blob/main/CONTRIBUTING.md',
+            'https://github.com:443/owner/repo/blob/main/CONTRIBUTING.md',
+            'http://github.com/owner/repo/blob/main/CONTRIBUTING.md',
+            'https://github.com/other/repo/blob/main/CONTRIBUTING.md',
+            'https://github.com/owner/repo/tree/main/CONTRIBUTING.md',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md?raw=1',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md?',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md#L1',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md#',
+            'https://github.com/owner/repo/blob/main/../secret',
+            'https://github.com/owner/repo/blob/main/%2e%2e/secret',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md%2f..',
+            'https://github.com/owner/repo/blob/main/docs\\CONTRIBUTING.md',
+            'https://github.com/owner/repo/blob/',
+            'https://github.com/owner/repo/blob/main',
+            'https://github.com/owner/repo/blob/main/',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md\n',
+            'https://github.com/owner/repo/blob/main/CONTRIBUTING.md\u2028',
+        ]
+        for candidate in invalid_urls:
+            with self.subTest(candidate=candidate):
+                async with GitHubClient(token='', transport=httpx.MockTransport(
+                        lambda request, url=candidate: httpx.Response(
+                            200, json={'files': {'contributing': {'html_url': url}}}))) as client:
+                    self.assertIsNone(await client.contribution_guide_url('owner/repo'))
 
     async def test_compressed_response_decoded_once_and_bounded_after_decoding(self):
         import gzip

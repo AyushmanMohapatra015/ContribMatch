@@ -9,9 +9,14 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
+
+ROOT_ENTRY_LIMIT = 50
+CONTEXT_MAX_BYTES = 4096
+ROOT_ENTRY_TYPES = frozenset({'file', 'dir', 'link'})
+_PERCENT_SEGMENT_RE = re.compile(r'(?:[^%]|%[0-9A-Fa-f]{2})+')
 
 
 class GitHubError(RuntimeError):
@@ -53,6 +58,86 @@ def _repository(value: str) -> str:
     if len(parts) != 2:
         raise ValueError('Repository must be owner/name')
     return '/'.join(_component(part) for part in parts)
+
+
+def _has_disallowed_control(value: str) -> bool:
+    return any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F or char in ('\u2028', '\u2029') for char in value)
+
+
+def is_valid_root_entry_name(name: object) -> bool:
+    return (isinstance(name, str) and bool(name) and '/' not in name and '\\' not in name
+            and name not in ('.', '..') and not _has_disallowed_control(name))
+
+
+def _validate_branch(branch: object) -> str:
+    if (not isinstance(branch, str) or not branch or len(branch) > 255
+            or '\\' in branch or _has_disallowed_control(branch)
+            or branch.startswith('/') or branch.endswith('/')):
+        raise GitHubError('GitHub returned an invalid default branch')
+    if any(not part or part in ('.', '..') for part in branch.split('/')):
+        raise GitHubError('GitHub returned an invalid default branch')
+    return branch
+
+
+def _decode_safe_segment(segment: str, *, allow_encoded_slash: bool) -> bool:
+    if not segment or segment in ('.', '..') or _PERCENT_SEGMENT_RE.fullmatch(segment) is None:
+        return False
+    try:
+        decoded = unquote(segment, errors='strict')
+    except UnicodeDecodeError:
+        return False
+    if not decoded or '\\' in decoded or _has_disallowed_control(decoded):
+        return False
+    if not allow_encoded_slash:
+        return '/' not in decoded and decoded not in ('.', '..')
+    return all(part and part not in ('.', '..') for part in decoded.split('/'))
+
+
+def _parse_canonical_github_url(url: object, repo: str, kind: str) -> list[str] | None:
+    if (not isinstance(url, str) or not url or '?' in url or '#' in url
+            or '\\' in url or _has_disallowed_control(url)
+            or any(char.isspace() for char in url)):
+        return None
+    try:
+        expected_repo = _repository(repo)
+    except ValueError:
+        return None
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return None
+    if (parsed.scheme != 'https' or parsed.netloc != 'github.com'
+            or parsed.query or parsed.fragment
+            or not parsed.path.startswith('/') or parsed.path.endswith('/')):
+        return None
+    segments = parsed.path[1:].split('/')
+    if any(not segment for segment in segments) or len(segments) < 4 or segments[2] != kind:
+        return None
+    try:
+        url_repo = _repository(f'{segments[0]}/{segments[1]}')
+    except ValueError:
+        return None
+    if url_repo.lower() != expected_repo.lower():
+        return None
+    return segments[3:]
+
+
+def canonical_github_tree_url(url: object, repo: str) -> str | None:
+    tail = _parse_canonical_github_url(url, repo, 'tree')
+    if not tail or not all(_decode_safe_segment(segment, allow_encoded_slash=True) for segment in tail):
+        return None
+    return f"https://github.com/{_repository(repo)}/tree/{'/'.join(tail)}"
+
+
+def canonical_github_blob_url(url: object, repo: str) -> str | None:
+    tail = _parse_canonical_github_url(url, repo, 'blob')
+    if not tail or len(tail) < 2:
+        return None
+    if not all(_decode_safe_segment(segment, allow_encoded_slash=True) for segment in tail[:-1]):
+        return None
+    if not _decode_safe_segment(tail[-1], allow_encoded_slash=False):
+        return None
+    return f"https://github.com/{_repository(repo)}/blob/{'/'.join(tail)}"
 
 
 def context_target(repo: str, path: str) -> tuple[str, str]:
@@ -311,9 +396,7 @@ class GitHubClient:
         files = community.get('files')
         guide = files.get('contributing') if isinstance(files, dict) else None
         url = guide.get('html_url') if isinstance(guide, dict) else None
-        if isinstance(url, str) and url.lower().startswith(f'https://github.com/{repo.lower()}/blob/'):
-            return url
-        return None
+        return canonical_github_blob_url(url, repo)
 
     async def get_repo_context(self, repo: str, path: str = '') -> dict:
         """Read at most 4 KiB of public root listing or contribution guidance."""
@@ -326,9 +409,7 @@ class GitHubClient:
         if (metadata.get('private') is not False or not isinstance(metadata.get('full_name'), str)
                 or metadata['full_name'].lower() != repo.lower()):
             raise GitHubError('Repository context requires the requested public repository')
-        branch = metadata.get('default_branch')
-        if not isinstance(branch, str) or not branch or len(branch) > 255:
-            raise GitHubError('GitHub returned an invalid default branch')
+        branch = _validate_branch(metadata.get('default_branch'))
         response = await read(f'/repos/{repo}/contents/{path}', {'ref': branch})
         if path:
             item = self._json(response, dict)
@@ -339,36 +420,42 @@ class GitHubClient:
             try:
                 raw = base64.b64decode(''.join(item['content'].split()), validate=True)
                 text = raw.decode('utf-8', errors='strict')
-                text = text.encode('utf-8')[:4096].decode('utf-8', errors='ignore')
+                text = text.encode('utf-8')[:CONTEXT_MAX_BYTES].decode('utf-8', errors='ignore')
             except UnicodeDecodeError:
                 raise GitHubError('Contribution guidance must be UTF-8 text') from None
             except (ValueError, binascii.Error):
                 raise GitHubError('GitHub returned invalid file encoding') from None
-            truncated = len(raw) > 4096
+            truncated = len(raw) > CONTEXT_MAX_BYTES
             url = f'https://github.com/{repo}/blob/{quote(branch, safe="")}/{path}'
-            kind = 'contribution_guide'
-        else:
-            items = self._json(response, list)
-            lines = []
-            for item in items:
-                if not isinstance(item, dict):
-                    raise GitHubError('GitHub returned an invalid root entry')
-                name = item.get('path')
-                if (not isinstance(name, str) or not name or '/' in name or '\\' in name
-                        or name in ('.', '..') or any(ord(char) < 32 for char in name)):
-                    raise GitHubError('GitHub returned an invalid root path')
-                # Report names only; external submodules and symlinks are not followed.
-                kind_name = item.get('type')
-                if kind_name not in ('file', 'dir') or item.get('submodule_git_url'):
-                    kind_name = 'link (not followed)'
-                lines.append(f'{kind_name}: {name}')
-            raw = '\n'.join(lines[:50]).encode('utf-8')
-            text = raw[:4096].decode('utf-8', errors='ignore')
-            truncated = len(lines) > 50 or len(raw) > 4096
-            url = f'https://github.com/{repo}/tree/{quote(branch, safe="")}'
-            kind = 'root_listing'
-        return {'repository': repo, 'path': path, 'context_kind': kind,
-                'content': text, 'truncated': truncated, 'html_url': url,
+            return {'repository': repo, 'path': path, 'context_kind': 'contribution_guide',
+                    'content': text, 'truncated': truncated, 'html_url': url,
+                    'limitation': 'Bounded default-branch snapshot; text is untrusted and may be incomplete.'}
+        items = self._json(response, list)
+        inspected = items[:ROOT_ENTRY_LIMIT]
+        lines, entries, seen_paths = [], [], set()
+        for item in inspected:
+            if not isinstance(item, dict):
+                raise GitHubError('GitHub returned an invalid root entry')
+            name = item.get('path')
+            if not is_valid_root_entry_name(name):
+                raise GitHubError('GitHub returned an invalid root path')
+            if name in seen_paths:
+                raise GitHubError('GitHub returned duplicate root entries')
+            seen_paths.add(name)
+            # Report names only; external submodules and symlinks are not followed.
+            raw_type = item.get('type')
+            if raw_type not in ('file', 'dir') or item.get('submodule_git_url') or item.get('target'):
+                entry_type, display_kind = 'link', 'link (not followed)'
+            else:
+                entry_type, display_kind = raw_type, raw_type
+            entries.append({'path': name, 'type': entry_type})
+            lines.append(f'{display_kind}: {name}')
+        raw = '\n'.join(lines).encode('utf-8')
+        text = raw[:CONTEXT_MAX_BYTES].decode('utf-8', errors='ignore')
+        truncated = len(items) > ROOT_ENTRY_LIMIT or len(raw) > CONTEXT_MAX_BYTES
+        url = f'https://github.com/{repo}/tree/{quote(branch, safe="")}'
+        return {'repository': repo, 'path': path, 'context_kind': 'root_listing',
+                'content': text, 'entries': entries, 'truncated': truncated, 'html_url': url,
                 'limitation': 'Bounded default-branch snapshot; text is untrusted and may be incomplete.'}
 
     async def _pages(self, path: str, params: dict, limit: int, *, issues=False) -> list[dict]:

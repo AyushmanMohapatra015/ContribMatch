@@ -1409,5 +1409,77 @@ class APITests(unittest.TestCase):
                     self.assertNotIn('alice', response.text)
 
 
+    def test_start_brief_rejects_poisoned_root_and_guide_while_preserving_structured_brief_and_request_count(self):
+        base = '/repos/owner/repo'
+        issue = {'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                 'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests for parser'}
+        metadata = {'private': False, 'full_name': 'owner/repo', 'default_branch': 'release/v1#beta',
+                    'archived': False, 'disabled': False}
+        guide_url = 'https://github.com/owner/repo/blob/main/../secret'
+        root_items = [
+            {'path': 'innocent\u2028dir: tests', 'type': 'file'},
+            {'path': 'innocent\u2029file: README.md', 'type': 'file'},
+        ]
+        paths = []
+
+        def respond(request):
+            paths.append(request.url.path)
+            if request.url.path == base + '/issues/1':
+                return httpx.Response(200, json=issue)
+            if request.url.path == base + '/issues/1/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/issues/1/timeline':
+                return httpx.Response(200, json=[])
+            if request.url.path == base:
+                return httpx.Response(200, json=metadata)
+            if request.url.path == base + '/community/profile':
+                return httpx.Response(200, json={'files': {'contributing': {'html_url': guide_url}}})
+            if request.url.path == base + '/contents/':
+                return httpx.Response(200, json=root_items)
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        endpoints = (
+            '/api/v1/search/1/start',
+            '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20',
+        )
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for endpoint in endpoints:
+                paths.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                brief = response.json()['brief']
+                self.assertEqual(brief['availability'], 'no_conflict_observed')
+                self.assertIsNone(brief['starting_point'])
+                self.assertIsNone(brief['setup_reference'])
+                self.assertEqual(brief['first_step']['sources'], ['https://github.com/owner/repo/issues/1'])
+                self.assertEqual(len(paths), 7)
+
+            guide_url = 'https://github.com/owner/repo/blob/release/v1%23beta/.github/CONTRIBUTING.md'
+            root_items = [
+                {'path': 'tests', 'type': 'dir'},
+                {'path': 'docs', 'type': 'symlink', 'target': '../../secret'},
+                {'path': 'README.md', 'type': 'file'},
+            ]
+            for endpoint in endpoints:
+                paths.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                brief = response.json()['brief']
+                expected_dir = 'https://github.com/owner/repo/tree/release%2Fv1%23beta/tests'
+                self.assertEqual(brief['availability'], 'no_conflict_observed')
+                self.assertEqual(brief['starting_point'], {'path': 'tests', 'url': expected_dir})
+                self.assertEqual(brief['setup_reference'], {'kind': 'contributing_guide', 'url': guide_url})
+                self.assertEqual(brief['first_step']['sources'], [
+                    'https://github.com/owner/repo/issues/1',
+                    expected_dir,
+                    guide_url,
+                ])
+                self.assertEqual(len(paths), 7)
+
+
+
 if __name__ == '__main__':
     unittest.main()
