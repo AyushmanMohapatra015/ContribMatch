@@ -26,9 +26,11 @@ ALIASES = {
 }
 HEURISTIC_WEIGHTS = {key: weight / (1 - SCORE_WEIGHTS['cosine']) for key, weight in SCORE_WEIGHTS.items()
                      if key != 'cosine'}
+CANDIDATE_LIMIT = 30
 FIRST_CHOICES = 5
 FIRST_CHOICES_PER_REPOSITORY = 2
 MAX_DIVERSITY_SCORE_GAP = .05
+MIRROR_SNIPPET_RE = re.compile(r'mirrored from https://github\.com/[^/]+/[^/]+/issues/\d+', re.I)
 
 
 def tokens(text):
@@ -105,23 +107,72 @@ def _semantic_scores(encoder, summary, texts):
     return [max(0, min(1, sum(a*b for a, b in zip(user, normalize(vector))))) for vector in vectors[1:]]
 
 
-def rank_public(profile, items, encoder, language, now=None, *, learning_target='', allow_heuristic_fallback=False):
-    now = now or datetime.now(timezone.utc)
+def select_public_candidates(items, *, limit=CANDIDATE_LIMIT, record_unexamined=True):
+    """Select eligible candidates up to `limit` and return an independent per-occurrence trace."""
     candidates = []
+    trace = []
     seen = set()
     seen_ids = set()
-    for item in items:
-        url = item['html_url'].lower()
+    capped = limit <= 0
+    for position, item in enumerate(items):
+        raw_url = item['html_url']
         issue_id = item['github_id']
-        if url in seen or issue_id in seen_ids or is_meta_issue(item['title']):
+        if capped:
+            if not record_unexamined:
+                break
+            trace.append({
+                'input_position': position,
+                'github_id': issue_id,
+                'html_url': raw_url,
+                'decision': 'not_examined_after_cap',
+                'reason': 'not_examined_after_cap',
+                'accepted_rank': None,
+            })
             continue
-        if re.match(r'mirrored from https://github\.com/[^/]+/[^/]+/issues/\d+', item['snippet'], re.I):
+        url = raw_url.lower()
+        if url in seen and issue_id in seen_ids:
+            reason = 'duplicate_url_and_id'
+        elif url in seen:
+            reason = 'duplicate_url'
+        elif issue_id in seen_ids:
+            reason = 'duplicate_id'
+        elif is_meta_issue(item['title']):
+            reason = 'meta_title'
+        elif MIRROR_SNIPPET_RE.match(item['snippet']):
+            reason = 'mirror_snippet'
+        else:
+            reason = None
+        if reason is not None:
+            trace.append({
+                'input_position': position,
+                'github_id': issue_id,
+                'html_url': raw_url,
+                'decision': 'excluded',
+                'reason': reason,
+                'accepted_rank': None,
+            })
             continue
         seen.add(url)
         seen_ids.add(issue_id)
         candidates.append(item)
-        if len(candidates) == 30:
-            break
+        trace.append({
+            'input_position': position,
+            'github_id': issue_id,
+            'html_url': raw_url,
+            'decision': 'accepted',
+            'reason': 'accepted',
+            'accepted_rank': len(candidates),
+        })
+        if len(candidates) == limit:
+            capped = True
+            if not record_unexamined:
+                break
+    return candidates, trace
+
+
+def rank_public(profile, items, encoder, language, now=None, *, learning_target='', allow_heuristic_fallback=False):
+    now = now or datetime.now(timezone.utc)
+    candidates, _ = select_public_candidates(items, record_unexamined=False)
     if not candidates:
         return []
     texts = [' '.join([i['title'], *i['labels'], i['snippet']])[:1200] for i in candidates]

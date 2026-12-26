@@ -311,3 +311,60 @@ failures or unknown protocol versions.
 The GitHub baseline uses the primary query while the endpoint can use both
 queries. This measures a live end-to-end difference on one profile. Keep it
 separate from the frozen same-pool comparison and the workshop pilot.
+
+### Offline diagnostic replay
+
+To inspect how a live global capture filtered candidates, scored them, applied
+repository-health adjustments, and reordered the final list for repository
+diversity without making any extra GitHub, embedding, or health requests, pass
+`--record-replay` during capture:
+
+```powershell
+$newCapture = "data/evaluation-v1/global-live-replay-$(Get-Date -Format yyyyMMddTHHmmss)"
+.\.venv\Scripts\python.exe -m contribmatch.eval.capture_global_live --output "$newCapture" --record-replay
+```
+
+When `--record-replay` is enabled, capture writes an additional private
+`replay.json` sidecar (`kind: global_live_mixed_language_replay`,
+`replay_version: 1`, bound to the same `capture_id`) alongside `capture.json`.
+Default captures without `--record-replay` omit `replay.json` and preserve the
+exact `capture.json`, `review.txt`, and `review-answers.csv` formats. Keep both
+`capture.json` and `replay.json` private and separate from blind reviewer
+material (`review.txt` and `review-answers.csv` never include replay traces,
+scores, ranks, or stage attribution).
+
+Run the offline diagnostic CLI against a protocol v2 capture and its optional
+sidecar:
+
+```powershell
+$reviewFolder = 'data/evaluation-v1/global-live-mixed-<timestamp>'
+.\.venv\Scripts\python.exe -m contribmatch.eval.replay_global "$reviewFolder/capture.json" --replay "$reviewFolder/replay.json"
+```
+
+Pass `--output <new-path.json>` to write the diagnostic JSON to a new file
+without overwriting existing files or aliasing inputs.
+
+The diagnostic report separates:
+
+- **Candidate admission and exclusions**: per-occurrence decisions (`accepted`,
+  `excluded` with `duplicate_url`, `duplicate_id`, `duplicate_url_and_id`,
+  `meta_title`, or `mirror_snippet`, and `not_examined_after_cap` for rows
+  beyond the 30-candidate cap). Items after the cap are reported as unexamined,
+  never hypothetically excluded.
+- **Recorded GitHub primary baseline vs. same-pool GitHub response order**:
+  separates multi-query/cap pool differences from reranking within the admitted
+  pool.
+- **Metadata-only counterfactual**: reorders the same admitted pool using the
+  recorded pre-health non-cosine components and capture-time metadata weights, without
+  rerunning discovery or repository health.
+- **Recorded semantic base, post-health, and diversity stages**: shows recorded
+  per-component score contributions, repository-health deltas, and which issues
+  diversity promoted into or displaced from the top five.
+
+Older protocol v2 captures created without `--record-replay` can still be
+inspected by omitting `--replay`: `replay_global` reports
+`diagnostic_status: limited_no_replay_sidecar`, lists unavailable intermediate
+stages explicitly in `unavailable_stages`, and never fabricates historical semantic,
+health, or diversity replay. Rank movement, overlap, language counts, and stage
+deltas are structural diagnostics only; they do not prove relevance gains or
+beginner success without independent human judgments.
