@@ -194,3 +194,43 @@ context. Global reports require all ratings to be recorded as human and
 attributed to a rater. Rater provenance is self-reported. Treat this as a
 comparison within captured candidate pools. Student outcomes such as time
 to pick an issue require a separate observation.
+
+## Live mixed-language follow-up
+
+The December 26 live sample showed five Python recommendations for a synthetic
+beginner with Python, Rust, and pytest skills. Capture the complete first-page
+results delivered to the recommendation endpoint for both queries to see what
+it retrieved and which issues it surfaced. Use a new directory for each run.
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.capture_global_live --output data/evaluation-v1/global-live-mixed-$(Get-Date -Format yyyyMMddTHHmmss)
+```
+
+The capture uses live anonymous GitHub search, the cached CPU embedding model,
+and a temporary SQLite database. `capture.json` keeps both query pages in GitHub
+order, the IDs unique to the Rust query, the primary-query GitHub top five, and
+the endpoint's full default ordering. The union includes issues that the
+endpoint filters out or never ranks within its candidate cap. Timing covers
+each query and the endpoint request. A partial response or heuristic-only
+ranking fails the capture.
+
+Give independent reviewers only `review.txt`. Each unique GitHub issue gets
+one shuffled question, with separate ratings for skill fit and whether the
+reviewer can name a feasible first step from the evidence. Keep each
+reviewer's answers and evidence notes by question number. After collecting
+their answers, use `review_order` in the capture to join the ratings to issue
+IDs. Record uncertainty, changed issue state, and disagreements separately.
+
+- Count clear-fit issues retrieved only by the Rust query and show their
+  ContribMatch positions, including issues absent from the ranked output.
+- Compare clear fit and feasible first steps among the two top-five lists.
+  Show reviewer counts and missing or uncertain ratings alongside the results.
+- Clear-fit issues absent from the Rust query page point to a discovery
+  question only when there's independent evidence of suitable missed issues.
+  Clear-fit Rust-query hits below the top five warrant investigating ranking
+  and the input cap. Clear-fit issues near the top with no feasible first
+  step warrant reviewing the issue evidence and starter guidance.
+
+The GitHub baseline uses the primary query while the endpoint can use both
+queries. This measures a live end-to-end difference on one profile. Keep it
+separate from the frozen same-pool comparison and the workshop pilot.
