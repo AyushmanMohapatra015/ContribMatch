@@ -195,7 +195,7 @@ async def check_issue(repo, number, github_id):
                 else:
                     if hits_deadline and not complete and deadline - loop.time() <= clock_resolution:
                         exhausted = True
-        activity = issue_activity(issue.get('updated_at'), events, complete)
+        activity = issue_activity(issue.get('updated_at'), events, complete, repo=repo, number=number)
         dependencies = blocking_dependencies(dependencies, dependency_page_complete, issue_open=issue['state'] == 'open')
         workflow = identify_workflow(issue)
         status = availability(issue, activity, dependencies)
