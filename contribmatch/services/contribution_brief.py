@@ -1,7 +1,15 @@
 """Build a first step from verified public issue and repository evidence."""
 import re
+from urllib.parse import quote
 
 from contribmatch.services.difficulty import BLOCKERS
+from contribmatch.services.github_client import (
+    ROOT_ENTRY_LIMIT,
+    ROOT_ENTRY_TYPES,
+    canonical_github_blob_url,
+    canonical_github_tree_url,
+    is_valid_root_entry_name,
+)
 
 
 WORKFLOWS = {
@@ -9,6 +17,35 @@ WORKFLOWS = {
     'testing': re.compile(r'\b(?:tests?|testing|test suite|test coverage|pytest)\b', re.I),
 }
 DIRECTORIES = {'documentation': ('docs', 'documentation'), 'testing': ('tests', 'test', 'spec')}
+README_FILES = ('README', 'README.md', 'README.rst')
+
+
+def _validated_root_context(root, repo: str) -> tuple[str, dict[str, str]] | None:
+    if (not isinstance(root, dict) or root.get('context_kind') != 'root_listing'
+            or root.get('path') != ''):
+        return None
+    root_repo = root.get('repository')
+    if not isinstance(root_repo, str) or root_repo.casefold() != repo.casefold():
+        return None
+    tree_url = canonical_github_tree_url(root.get('html_url'), repo)
+    if tree_url is None:
+        return None
+    raw_entries = root.get('entries')
+    if not isinstance(raw_entries, list) or len(raw_entries) > ROOT_ENTRY_LIMIT:
+        return None
+    entries: dict[str, str] = {}
+    for item in raw_entries:
+        if not isinstance(item, dict) or set(item.keys()) != {'path', 'type'}:
+            return None
+        path = item['path']
+        entry_type = item['type']
+        if (not is_valid_root_entry_name(path) or not isinstance(entry_type, str)
+                or entry_type not in ROOT_ENTRY_TYPES):
+            return None
+        if path in entries:
+            return None
+        entries[path] = entry_type
+    return tree_url, entries
 
 
 def repository_availability(metadata, repo):
@@ -64,14 +101,16 @@ def availability(issue, activity, dependencies):
 
 def build_brief(repo, number, workflow, status, activity, dependencies, guide, root):
     issue_url = f'https://github.com/{repo}/issues/{number}'
-    setup = {'kind': 'contributing_guide', 'url': guide} if guide else None
+    valid_guide = canonical_github_blob_url(guide, repo) if guide else None
+    setup = {'kind': 'contributing_guide', 'url': valid_guide} if valid_guide else None
     starting_point = None
-    if root:
-        entries = set(root['content'].splitlines())
-        directory = next((path for path in DIRECTORIES.get(workflow, ()) if f'dir: {path}' in entries), None)
+    validated_root = _validated_root_context(root, repo)
+    if validated_root is not None:
+        tree_url, entries = validated_root
+        directory = next((path for path in DIRECTORIES.get(workflow, ()) if entries.get(path) == 'dir'), None)
         if directory:
-            starting_point = {'path': directory, 'url': root['html_url'] + '/' + directory}
-        if not setup and entries.intersection({'file: README', 'file: README.md', 'file: README.rst'}):
+            starting_point = {'path': directory, 'url': f"{tree_url}/{quote(directory, safe='')}"}
+        if not setup and any(entries.get(name) == 'file' for name in README_FILES):
             setup = {'kind': 'readme', 'url': f'https://github.com/{repo}#readme'}
 
     sources = [issue_url]
