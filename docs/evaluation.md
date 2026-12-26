@@ -242,6 +242,19 @@ have their own counts. Inspect evidence and reviewer disagreements before
 choosing a product change. Existing frozen bundles remain usable with the
 previously prepared answer sheet.
 
+The report also includes completeness across the full captured pool and one
+comparison per pair of reviewers. Each comparison gives the number of jointly
+answered questions and lists questions where either rating differs. A difference
+involving `?` is included for evidence review. These are descriptive counts.
+An all-complete result can still contain uncertain ratings and disagreements.
+Every captured question retains its individual answers and evidence notes,
+including issues outside both top-five lists and the Rust-only group.
+
+Capture validation rejects duplicate issue IDs and ranked or baseline issues
+missing from the question mapping. CSV validation rejects repeated question
+numbers and extra unquoted cells. Reviewer identity and packet matching still
+depend on the organizer supplying the correct sheets for this capture.
+
 - Count clear-fit issues retrieved only by the Rust query and show their
   ContribMatch positions, including issues absent from the ranked output.
 - Compare clear fit and feasible first steps among the two top-five lists.

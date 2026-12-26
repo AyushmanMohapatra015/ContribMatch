@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+from itertools import combinations
 from pathlib import Path
 
 
@@ -17,6 +18,8 @@ def read_answers(path, review_order):
             raise ValueError(f'{path.name} is missing required answer columns.')
         for row in reader:
             try:
+                if None in row:
+                    raise ValueError
                 question = int(row['question'])
                 if not 1 <= question <= len(review_order) or question in seen:
                     raise ValueError
@@ -66,8 +69,23 @@ def report(capture, sheets):
         raise ValueError('Expected a version 1 mixed-language live capture.')
     review_order = capture['review_order']
     ranked_ids = [item['github_id'] for item in capture['endpoint']['recommendations']]
+    groups_to_validate = {
+        'review_order': review_order,
+        'ranked issues': ranked_ids,
+        'GitHub baseline': capture['github_primary_top_five'],
+        'secondary issues': capture['secondary_only_ids'],
+    }
+    for name, ids in groups_to_validate.items():
+        if (not isinstance(ids, list) or any(type(issue_id) is not int or issue_id <= 0 for issue_id in ids)
+                or len(ids) != len(set(ids))):
+            raise ValueError(f'Invalid or duplicate IDs in {name}.')
+        if not set(ids) <= set(review_order):
+            raise ValueError(f'{name} contains an issue absent from the review packet.')
+    if not review_order:
+        raise ValueError('The capture has no review questions.')
     ranks = {issue_id: rank for rank, issue_id in enumerate(ranked_ids, start=1)}
     groups = {
+        'all_captured_issues': review_order,
         'github_primary_top_five': capture['github_primary_top_five'],
         'contribmatch_top_five': ranked_ids[:5],
         'rust_query_only': capture['secondary_only_ids'],
@@ -78,10 +96,29 @@ def report(capture, sheets):
         if reviewer in reviewers:
             raise ValueError(f'Duplicate reviewer ID in {path.name}.')
         reviewers[reviewer] = answers
+    if not reviewers:
+        raise ValueError('At least one reviewer sheet is required.')
     questions = {issue_id: number for number, issue_id in enumerate(review_order, start=1)}
+    comparisons = []
+    for left, right in combinations(reviewers, 2):
+        shared = [issue_id for issue_id in review_order
+                  if issue_id in reviewers[left] and issue_id in reviewers[right]]
+        disagreements = []
+        for issue_id in shared:
+            fields = [field for field in ('relevance', 'feasible_first_step')
+                      if reviewers[left][issue_id][field] != reviewers[right][issue_id][field]]
+            if fields:
+                disagreements.append({'question': questions[issue_id], 'github_id': issue_id, 'fields': fields})
+        comparisons.append({
+            'reviewers': [left, right], 'jointly_answered': len(shared),
+            'not_jointly_answered': len(review_order) - len(shared),
+            'disagreements': disagreements,
+        })
     return {
         'captured_at': capture['captured_at'],
         'reviewer_count': len(reviewers),
+        'all_reviewers_complete': all(len(answers) == len(review_order) for answers in reviewers.values()),
+        'reviewer_comparisons': comparisons,
         'by_reviewer': {
             reviewer: {group: summarize(ids, answers) for group, ids in groups.items()}
             for reviewer, answers in reviewers.items()
@@ -90,7 +127,7 @@ def report(capture, sheets):
             {'question': questions[issue_id], 'github_id': issue_id, 'contribmatch_rank': ranks.get(issue_id),
              'ratings': {reviewer: answers[issue_id] for reviewer, answers in reviewers.items()
                          if issue_id in answers}}
-            for issue_id in dict.fromkeys(issue_id for ids in groups.values() for issue_id in ids)
+            for issue_id in review_order
         ],
     }
 
