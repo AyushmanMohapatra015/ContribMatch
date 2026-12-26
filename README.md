@@ -62,7 +62,16 @@ target, any `language` filter must match. This option is available through the A
 The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
 `GET /api/v1/search/global/start`) include a sourced `brief`. If an open issue's
 conversation is locked, the brief suggests choosing another issue. Before
-suggesting edits, the check verifies that the repository is public, active,
+fetching supporting evidence, the check requires GitHub's issue ID, number and
+canonical issue URL to match the requested issue. A mismatch, including an
+issue transfer or repository rename, returns `502` and asks the contributor to
+check GitHub directly. This avoids combining a moved issue with the original
+repository's guides or activity. Successful responses include a timezone-aware
+`checked_at` timestamp for the initial issue check; this is an observation time,
+not a guarantee that GitHub state remains unchanged. Missing or malformed lock
+status prompts confirmation before editing.
+
+Before suggesting edits, the check also verifies that the repository is public, active,
 and enabled. Archived or disabled repositories prompt the
 contributor to choose another repository. An unavailable repository check
 prompts confirmation before editing. Repository checks run once assignment,

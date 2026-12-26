@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from contribmatch.api.search import public_candidates
+from contribmatch.services.github_cache import GitHubCacheUnavailable
 from contribmatch.services.global_matches import (
     LANGUAGES, discovery_terms, diversify_top_repositories, learning_terms, rank_public, secondary_language,
 )
@@ -66,7 +67,14 @@ async def global_recommendations(request: Request, profile_id: int = Path(gt=0, 
 
         if not search_language or search_language in LANGUAGES.values():
             key = (search_topic, search_language, max_age_days, unassigned_only, beginner_only, page_size)
-            return await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
+            try:
+                return await state.candidate_cache.get(key, load, cache_if=lambda result: not result['incomplete'])
+            except GitHubCacheUnavailable:
+                raise HTTPException(
+                    503,
+                    'GitHub discovery is busy; retry shortly or try local search meanwhile.',
+                    headers={'Retry-After': '1'},
+                ) from None
         return await load()
 
     async def fetch_optional(search_topic, search_language, page_size, *, beginner_only=good_first_issue_only):

@@ -17,9 +17,13 @@ from contribmatch.services.search import SearchService
 from contribmatch.services.filters import IssueFilters, discovery_filters, freshness
 
 router = APIRouter()
+LIVE_CHECK_TIMEOUT = 8
 LIVE_ISSUE_TIMEOUT = 4
+LIVE_BLOCKERS_TIMEOUT = 2
+LIVE_TIMELINE_TIMEOUT = 3
 LIVE_GUIDE_TIMEOUT = 1
 LIVE_REPOSITORY_TIMEOUT = 1
+LIVE_CONTEXT_TIMEOUT = 2
 
 
 @router.get('/workshops')
@@ -124,9 +128,31 @@ async def start_issue(request: Request, issue_id: int):
 
 
 async def check_issue(repo, number, github_id):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + LIVE_CHECK_TIMEOUT
+    clock_resolution = max(0.0, float(getattr(loop, '_clock_resolution', 0.0)))
+    exhausted = False
+
+    def stage_budget(cap: float) -> tuple[float, bool]:
+        nonlocal exhausted
+        if exhausted:
+            return 0.0, True
+        remaining = deadline - loop.time()
+        if not (remaining > 0):
+            exhausted = True
+            return 0.0, True
+        if not (cap > 0):
+            return 0.0, False
+        if remaining <= cap:
+            return remaining, True
+        return cap, False
+
     async with GitHubClient(token='', max_retries=0, max_wait=0) as client:
+        budget, _ = stage_budget(LIVE_ISSUE_TIMEOUT)
+        if budget <= 0:
+            raise HTTPException(504, 'GitHub took too long to refresh the issue. Check it directly.')
         try:
-            async with asyncio.timeout(LIVE_ISSUE_TIMEOUT):
+            async with asyncio.timeout(budget):
                 issue = await client.get_issue(repo, number)
         except GitHubRateLimitError as exc:
             raise HTTPException(503, 'GitHub request limit reached. Check the issue directly.',
@@ -135,41 +161,78 @@ async def check_issue(repo, number, github_id):
             raise HTTPException(504, 'GitHub took too long to refresh the issue. Check it directly.') from None
         except (GitHubError, ValueError):
             raise HTTPException(502, 'Could not refresh this issue. Check GitHub directly.') from None
-        if (issue.get('id') != github_id or issue.get('state') not in ('open', 'closed')
+        expected_url = f'https://github.com/{repo}/issues/{number}'
+        if (type(issue.get('id')) is not int or issue['id'] != github_id
+                or type(issue.get('number')) is not int or issue['number'] != number
+                or not isinstance(issue.get('html_url'), str)
+                or issue['html_url'].casefold() != expected_url.casefold()
+                or issue.get('state') not in ('open', 'closed')
                 or not isinstance(issue.get('assignees'), list) or 'pull_request' in issue):
-            raise HTTPException(502, 'Could not verify the issue. Check GitHub directly.')
+            raise HTTPException(502, 'Could not verify the requested issue. It may have moved; check GitHub directly.')
+        checked_at = datetime.now(timezone.utc).isoformat()
         events, complete = None, False
         dependencies, dependency_page_complete = None, False
         if issue['state'] == 'open':
-            try:
-                dependencies, dependency_page_complete = await asyncio.wait_for(client.issue_blockers(repo, number), timeout=2)
-            except (GitHubError, TimeoutError):
-                pass
-            try:
-                events, complete = await client.issue_timeline(repo, number)
-            except (GitHubError, TimeoutError):
-                pass
+            budget, hits_deadline = stage_budget(LIVE_BLOCKERS_TIMEOUT)
+            if budget > 0:
+                try:
+                    async with asyncio.timeout(budget):
+                        dependencies, dependency_page_complete = await client.issue_blockers(repo, number)
+                except TimeoutError:
+                    if hits_deadline:
+                        exhausted = True
+                except GitHubError:
+                    pass
+            budget, hits_deadline = stage_budget(LIVE_TIMELINE_TIMEOUT)
+            if budget > 0:
+                try:
+                    events, complete = await client.issue_timeline(repo, number, timeout=budget)
+                except TimeoutError:
+                    if hits_deadline:
+                        exhausted = True
+                except GitHubError:
+                    pass
+                else:
+                    if hits_deadline and not complete and deadline - loop.time() <= clock_resolution:
+                        exhausted = True
         activity = issue_activity(issue.get('updated_at'), events, complete)
         dependencies = blocking_dependencies(dependencies, dependency_page_complete, issue_open=issue['state'] == 'open')
         workflow = identify_workflow(issue)
         status = availability(issue, activity, dependencies)
         if status == 'no_conflict_observed':
-            try:
-                metadata = await asyncio.wait_for(client.get_repository(repo), timeout=LIVE_REPOSITORY_TIMEOUT)
-            except (GitHubError, TimeoutError):
-                metadata = None
+            metadata = None
+            budget, hits_deadline = stage_budget(LIVE_REPOSITORY_TIMEOUT)
+            if budget > 0:
+                try:
+                    async with asyncio.timeout(budget):
+                        metadata = await client.get_repository(repo)
+                except TimeoutError:
+                    if hits_deadline:
+                        exhausted = True
+                except GitHubError:
+                    pass
             status = repository_availability(metadata, repo)
-        try:
-            guide = await asyncio.wait_for(client.contribution_guide_url(repo), timeout=LIVE_GUIDE_TIMEOUT)
-        except (GitHubError, TimeoutError):
-            guide = None
+        guide = None
+        budget, hits_deadline = stage_budget(LIVE_GUIDE_TIMEOUT)
+        if budget > 0:
+            try:
+                async with asyncio.timeout(budget):
+                    guide = await client.contribution_guide_url(repo)
+            except TimeoutError:
+                if hits_deadline:
+                    exhausted = True
+            except GitHubError:
+                pass
         root = None
         if workflow != 'unknown' and status == 'no_conflict_observed':
-            try:
-                root = await asyncio.wait_for(client.get_repo_context(repo), timeout=2)
-            except (GitHubError, TimeoutError):
-                pass
-    return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,
+            budget, _ = stage_budget(LIVE_CONTEXT_TIMEOUT)
+            if budget > 0:
+                try:
+                    async with asyncio.timeout(budget):
+                        root = await client.get_repo_context(repo)
+                except (GitHubError, TimeoutError):
+                    pass
+    return {'state': issue['state'], 'checked_at': checked_at, 'assignees': len(issue['assignees']), 'guide': guide,
             'activity': activity, 'brief': build_brief(repo, number, workflow, status, activity, dependencies, guide, root)}
 
 
