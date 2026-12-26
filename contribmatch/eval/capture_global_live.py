@@ -1,9 +1,12 @@
 """Capture the mixed-language live comparison and export a blind review packet."""
 
 import argparse
+import copy
 import csv
+import inspect
 import json
 import random
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,16 +18,31 @@ from fastapi.testclient import TestClient
 from contribmatch.api import recommend
 from contribmatch.config import Settings
 from contribmatch.eval.report_global_live import ANSWER_COLUMNS, compute_capture_id, is_valid_capture_id
+from contribmatch.eval.replay_global import REPLAY_KIND, REPLAY_SCHEMA_VERSION
 from contribmatch.main import create_app
 from contribmatch.services.embeddings import EmbeddingService
+from contribmatch.services.global_matches import CANDIDATE_LIMIT, HEURISTIC_WEIGHTS, select_public_candidates
 
 
 PROFILE = {'manual_skills': 'Python Rust pytest', 'experience_level': 'beginner'}
 
 
-def capture(encoder, *, search=recommend.public_candidates, seed=42):
+def _snapshot_profile(profile):
+    return {
+        'manual_skills': profile.get('manual_skills'),
+        'languages': copy.deepcopy(profile.get('languages', {})),
+        'topics': copy.deepcopy(profile.get('topics', [])),
+        'experience_level': profile.get('experience_level'),
+        'profile_summary': profile.get('profile_summary'),
+    }
+
+
+def capture(encoder, *, search=recommend.public_candidates, seed=42, record_replay=False):
     captured_at = datetime.now(timezone.utc)
     queries = []
+    rank_invocations = []
+    post_health_rows = None
+    post_diversity_rows = None
 
     async def record(topic, page, language, max_age_days, unassigned_only, good_first_issue_only,
                      *, per_page, cooldown):
@@ -39,9 +57,61 @@ def capture(encoder, *, search=recommend.public_candidates, seed=42):
         settings = Settings(database_path=Path(directory) / 'capture.db', _env_file=None,
                             restricted_demo=False, hosted_mode=False, cookie_secure=False,
                             agent_enabled=False, session_secret=None)
-        with patch.object(recommend, 'public_candidates', record), TestClient(
-            create_app(settings, encoder=encoder)
-        ) as client:
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(recommend, 'public_candidates', record))
+            if record_replay:
+                orig_rank_public = recommend.rank_public
+                orig_apply_health = recommend.apply_repository_health
+                orig_diversify = recommend.diversify_top_repositories
+
+                def record_rank(profile_obj, items, enc, language, now=None, *,
+                                learning_target='', allow_heuristic_fallback=False):
+                    scoring_now = now if now is not None else datetime.now(timezone.utc)
+                    _, selection_trace = select_public_candidates(items)
+                    ranked = orig_rank_public(
+                        profile_obj, items, enc, language, now=scoring_now,
+                        learning_target=learning_target,
+                        allow_heuristic_fallback=allow_heuristic_fallback,
+                    )
+                    pre_health_snapshot = copy.deepcopy(ranked)
+                    ranking_mode = (
+                        'semantic' if pre_health_snapshot and 'cosine' in pre_health_snapshot[0].get('score_components', {})
+                        else ('heuristic' if pre_health_snapshot else None)
+                    )
+                    rank_invocations.append({
+                        'invocation_index': len(rank_invocations),
+                        'profile': _snapshot_profile(profile_obj),
+                        'language': language,
+                        'learning_target': learning_target,
+                        'allow_heuristic_fallback': allow_heuristic_fallback,
+                        'scoring_now': scoring_now.isoformat(),
+                        'input_count': len(items),
+                        'input_items': copy.deepcopy(items),
+                        'selection_trace': selection_trace,
+                        'ranking_mode': ranking_mode,
+                        'pre_health_ranked': pre_health_snapshot,
+                    })
+                    return ranked
+
+                async def record_health(ranked, *, cache=None):
+                    nonlocal post_health_rows
+                    result_rows = orig_apply_health(ranked, cache=cache)
+                    if inspect.isawaitable(result_rows):
+                        result_rows = await result_rows
+                    post_health_rows = copy.deepcopy(result_rows)
+                    return result_rows
+
+                def record_diversify(ranked):
+                    nonlocal post_diversity_rows
+                    result_rows = orig_diversify(ranked)
+                    post_diversity_rows = copy.deepcopy(result_rows)
+                    return result_rows
+
+                stack.enter_context(patch.object(recommend, 'rank_public', record_rank))
+                stack.enter_context(patch.object(recommend, 'apply_repository_health', record_health))
+                stack.enter_context(patch.object(recommend, 'diversify_top_repositories', record_diversify))
+
+            client = stack.enter_context(TestClient(create_app(settings, encoder=encoder)))
             profile = client.post('/api/v1/profiles', params={'global_only': 'true'}, json=PROFILE)
             profile.raise_for_status()
             started = perf_counter()
@@ -73,7 +143,26 @@ def capture(encoder, *, search=recommend.public_candidates, seed=42):
                   github_primary_top_five=baseline_ids, secondary_only_ids=sorted(secondary_ids - primary_ids),
                   endpoint=result, review_seed=seed, review_order=review_order)
     bundle['capture_id'] = compute_capture_id(bundle)
-    return bundle
+    if not record_replay:
+        return bundle
+    if not rank_invocations or post_health_rows is None:
+        raise ValueError('Replay recording did not capture required ranking stages.')
+    replay = {
+        'kind': REPLAY_KIND,
+        'replay_version': REPLAY_SCHEMA_VERSION,
+        'capture_protocol_version': bundle['protocol_version'],
+        'capture_id': bundle['capture_id'],
+        'captured_at': bundle['captured_at'],
+        'candidate_limit': CANDIDATE_LIMIT,
+        'metadata_weights': dict(HEURISTIC_WEIGHTS),
+        'rank_invocations': rank_invocations,
+        'stages': {
+            'pre_health_ranked': copy.deepcopy(rank_invocations[-1]['pre_health_ranked']),
+            'post_health_ranked': post_health_rows,
+            'post_diversity_ranked': post_diversity_rows,
+        },
+    }
+    return bundle, replay
 
 
 def review_packet(bundle):
@@ -107,11 +196,20 @@ def review_packet(bundle):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New directory for the capture and review packet')
+    parser.add_argument(
+        '--record-replay',
+        action='store_true',
+        help='Write a private replay.json sidecar with recorded ranking stages (never share with blind reviewers)',
+    )
     args = parser.parse_args()
     if args.output.exists() or not args.output.parent.is_dir():
         parser.error('Use a new output directory inside an existing parent.')
     try:
-        bundle = capture(EmbeddingService())
+        if args.record_replay:
+            bundle, replay = capture(EmbeddingService(), record_replay=True)
+        else:
+            bundle = capture(EmbeddingService())
+            replay = None
     except ValueError as exc:
         parser.error(str(exc))
     capture_id = bundle.get('capture_id')
@@ -119,6 +217,8 @@ def main():
         parser.error('Captured bundle is missing a valid capture_id.')
     args.output.mkdir()
     (args.output / 'capture.json').write_text(json.dumps(bundle, indent=2) + '\n', encoding='utf-8')
+    if replay is not None:
+        (args.output / 'replay.json').write_text(json.dumps(replay, indent=2) + '\n', encoding='utf-8')
     (args.output / 'review.txt').write_text(review_packet(bundle), encoding='utf-8')
     with (args.output / 'review-answers.csv').open('x', newline='', encoding='utf-8') as handle:
         writer = csv.DictWriter(handle, fieldnames=list(ANSWER_COLUMNS))
@@ -127,8 +227,9 @@ def main():
             {'capture_id': capture_id, 'question': number}
             for number in range(1, len(bundle['review_order']) + 1)
         )
+    sidecar_note = ' Replay sidecar written to replay.json (private).' if replay is not None else ''
     print(f"Captured {len(bundle['review_order'])} unique issues, including "
-          f"{len(bundle['secondary_only_ids'])} from the Rust query alone. Ratings pending.")
+          f"{len(bundle['secondary_only_ids'])} from the Rust query alone. Ratings pending.{sidecar_note}")
 
 
 if __name__ == '__main__':
