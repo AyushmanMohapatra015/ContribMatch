@@ -214,12 +214,33 @@ endpoint filters out or never ranks within its candidate cap. Timing covers
 each query and the endpoint request. A partial response or heuristic-only
 ranking fails the capture.
 
-Give independent reviewers only `review.txt`. Each unique GitHub issue gets
+Give independent reviewers `review.txt` and a copy of the generated
+`review-answers.csv`. Each unique GitHub issue gets
 one shuffled question, with separate ratings for skill fit and whether the
 reviewer can name a feasible first step from the evidence. Keep each
 reviewer's answers and evidence notes by question number. After collecting
 their answers, use `review_order` in the capture to join the ratings to issue
 IDs. Record uncertainty, changed issue state, and disagreements separately.
+
+Use one CSV per reviewer, with the same pseudonymous reviewer ID on every
+answered row. Enter both ratings for each answered question. For a yes or no
+first-step rating, fill in `action_or_blocker` with the action or visible blocker.
+Leave both ratings blank for unanswered questions. Use `?` for uncertainty.
+Preserve the question numbers and use the capture that generated the packet.
+Rater identity and independence are self-reported.
+
+After reviewers return their CSVs, run the report with their actual filenames.
+
+```powershell
+$reviewFolder = 'data/evaluation-v1/global-live-mixed-20261226T073818'
+.\.venv\Scripts\python.exe -m contribmatch.eval.report_global_live "$reviewFolder/capture.json" "$reviewFolder/reviewer-01.csv" "$reviewFolder/reviewer-02.csv"
+```
+
+The report shows counts per reviewer and keeps individual answers visible.
+Partial sheets are accepted with explicit missing counts. Uncertain ratings
+have their own counts. Inspect evidence and reviewer disagreements before
+choosing a product change. Existing frozen bundles remain usable with the
+previously prepared answer sheet.
 
 - Count clear-fit issues retrieved only by the Rust query and show their
   ContribMatch positions, including issues absent from the ranked output.
