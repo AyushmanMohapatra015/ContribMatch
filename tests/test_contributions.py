@@ -19,6 +19,77 @@ PULL_URL = 'https://github.com/another-org/another-repo/pull/43'
 
 
 class ContributionTests(unittest.TestCase):
+    def test_linked_submission_persists_and_can_be_verified_without_changing_progress(self):
+        def respond(request):
+            self.assertEqual(request.url.path, '/repos/another-org/another-repo/pulls/43')
+            return httpx.Response(200, json={'number': 43, 'html_url': PULL_URL, 'state': 'closed', 'merged': True})
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client, status='in_progress')
+            endpoint = f"{PATH}/{entry['id']}/submission"
+            linked = client.put(endpoint, json={'submission_url': PULL_URL + '?tab=files'}).json()
+            self.assertEqual(linked['submission_url'], PULL_URL)
+            self.assertEqual(linked['status'], 'in_progress')
+            self.assertEqual(self.save(client, status='submitted')['submission_url'], PULL_URL)
+            self.assertEqual(client.put(f"{PATH}/{entry['id']}/next-step",
+                                       json={'next_step': 'Respond to review'}).json()['submission_url'], PULL_URL)
+            payload = {'entry_ids': [entry['id']]}
+            self.assertNotIn(PULL_URL, client.post(f'{PATH}/export', json=payload).text)
+            payload['include_submission_links'] = True
+            self.assertIn(f'Linked PR (self-reported) | {PULL_URL}', client.post(f'{PATH}/export', json=payload).text)
+            with patch('contribmatch.api.contributions.GitHubClient', side_effect=github_client):
+                checked = client.post(f'{PATH}/status', json={
+                    'entry_ids': [entry['id']], 'target': 'submission',
+                })
+            self.assertEqual(checked.status_code, 200, checked.text)
+            row, = checked.json()
+            self.assertEqual(row['github']['state'], 'merged')
+            self.assertEqual(row['github']['url'], PULL_URL)
+            self.assertEqual(row['contribution']['url'], ISSUE_URL)
+            self.assertEqual(row['contribution']['status'], 'submitted')
+            cookie = dict(client.cookies)
+        with TestClient(create_app(self.settings)) as resumed:
+            resumed.cookies.update(cookie)
+            self.assertEqual(resumed.get(PATH).json()[0]['submission_url'], PULL_URL)
+            self.assertEqual(resumed.put(endpoint, json={'submission_url': None}).json()['submission_url'], None)
+            with patch('contribmatch.api.contributions._read_github_status') as read:
+                checked = resumed.post(f'{PATH}/status', json={
+                    'entry_ids': [entry['id']], 'target': 'submission',
+                })
+                self.assertEqual(checked.json()[0]['error'], 'no_submission')
+                read.assert_not_called()
+
+    def test_submission_validation_and_ownership(self):
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client)
+            endpoint = f"{PATH}/{entry['id']}/submission"
+            for value in (ISSUE_URL, 'https://example.com/pull/1', '', 'x' * 2049):
+                self.assertEqual(client.put(endpoint, json={'submission_url': value}).status_code, 422)
+            client.cookies.clear()
+            self.assertEqual(client.put(endpoint, json={'submission_url': PULL_URL}).status_code, 404)
+            with patch('contribmatch.api.contributions.GitHubClient') as github:
+                self.assertEqual(client.post(f'{PATH}/status', json={
+                    'entry_ids': [entry['id']], 'target': 'submission',
+                }).status_code, 404)
+                github.assert_not_called()
+
+    def test_version_seven_migration_preserves_contribution_notes(self):
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client)
+            client.put(f"{PATH}/{entry['id']}/next-step", json={'next_step': 'Reproduce the bug'})
+            cookie = dict(client.cookies)
+        with closing(connect(self.path)) as db:
+            db.executescript('ALTER TABLE contributions DROP COLUMN submission_url; PRAGMA user_version=7;')
+        with TestClient(create_app(self.settings)) as client:
+            client.cookies.update(cookie)
+            row, = client.get(PATH).json()
+            self.assertEqual(row['id'], entry['id'])
+            self.assertEqual(row['next_step'], 'Reproduce the bug')
+            self.assertIsNone(row['submission_url'])
+
     def test_batch_status_preserves_completed_checks_and_saved_progress(self):
         from contribmatch.api.contributions import GitHubStatus
         from datetime import datetime, timezone
@@ -62,7 +133,8 @@ class ContributionTests(unittest.TestCase):
             entry = self.save(client, status='in_progress')
             cookie = dict(client.cookies)
         with closing(connect(self.path)) as db:
-            db.executescript('ALTER TABLE contributions DROP COLUMN next_step; PRAGMA user_version=6;')
+            db.executescript('ALTER TABLE contributions DROP COLUMN next_step; '
+                             'ALTER TABLE contributions DROP COLUMN submission_url; PRAGMA user_version=6;')
         with TestClient(create_app(self.settings)) as client:
             client.cookies.update(cookie)
             migrated, = client.get(PATH).json()
