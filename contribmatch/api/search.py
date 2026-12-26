@@ -72,8 +72,8 @@ async def public_candidates(q, page, language, max_age_days, unassigned_only, go
     terms = ['is:issue', 'is:open', 'archived:false', q.strip()]
     if language.strip():
         terms.append(f'language:"{language.strip()}"')
-    if max_age_days:
-        since = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+    since = datetime.now(timezone.utc) - timedelta(days=max_age_days) if max_age_days else None
+    if since is not None:
         terms.append(f'updated:>={since.date()}')
     if unassigned_only:
         terms.append('no:assignee')
@@ -83,7 +83,9 @@ async def public_candidates(q, page, language, max_age_days, unassigned_only, go
         raise _search_rate_limited(remaining)
     try:
         async with GitHubClient(token='', max_retries=0) as client:
-            return await client.search_public_issues(' '.join(terms), page, per_page)
+            return await client.search_public_issues(' '.join(terms), page, per_page, updated_since=since,
+                                                     unassigned_only=unassigned_only,
+                                                     good_first_issue_only=good_first_issue_only)
     except GitHubRateLimitError as exc:
         retry_after = exc.retry_after
         if cooldown is not None:

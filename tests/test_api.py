@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -255,7 +256,8 @@ class APITests(unittest.TestCase):
 
     def test_global_search_uses_public_github_without_importing_results(self):
         hit = dict(id=123, html_url='https://github.com/outside/project/issues/42',
-                   title='Improve docs', state='open', labels=[{'name': 'good first issue'}])
+                   title='Improve docs', state='open', labels=[{'name': 'Good First Issue'}],
+                   updated_at='2026-12-16T14:00:00+02:00', assignees=[])
 
         def respond(request):
             self.assertNotIn('authorization', request.headers)
@@ -263,11 +265,16 @@ class APITests(unittest.TestCase):
                 params = request.url.params
                 self.assertEqual(params['page'], '2')
                 for term in ('is:open', 'is:issue', 'archived:false', 'docs', 'language:"Python"',
-                             'updated:>=', 'no:assignee', 'label:"good first issue"'):
+                             'updated:>=2026-12-16', 'no:assignee', 'label:"good first issue"'):
                     self.assertIn(term, params['q'])
                 self.assertNotIn('repo:', params['q'])
-                return httpx.Response(200, json={'items': [hit, dict(hit, pull_request={}),
-                    dict(hit, state='closed'), dict(hit, html_url='https://example.com/')],
+                return httpx.Response(200, json={'items': [
+                    hit, dict(hit, pull_request={}), dict(hit, state='closed'),
+                    dict(hit, html_url='https://example.com/'), dict(hit, assignees=[{'login': 'dev'}]),
+                    dict(hit, assignees=None), dict(hit, assignee={'login': 'dev'}),
+                    dict(hit, labels=[{'name': 'good first issue candidate'}]),
+                    dict(hit, updated_at='2026-12-16T11:59:59Z'), dict(hit, updated_at='2026-12-16'),
+                    dict(hit, updated_at=None)],
                     'total_count': 22, 'incomplete_results': True})
             if request.url.path == '/repos/outside/project/issues/42':
                 return httpx.Response(200, json=dict(hit, assignees=[]))
@@ -278,8 +285,10 @@ class APITests(unittest.TestCase):
 
         url = '/api/v1/search/global'
         with patch('contribmatch.api.search.GitHubClient', side_effect=client):
-            result = self.client.get(url, params=dict(q='docs', page=2, language='Python',
-                max_age_days=7, unassigned_only=True, good_first_issue_only=True)).json()
+            with patch('contribmatch.api.search.datetime') as clock:
+                clock.now.return_value = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+                result = self.client.get(url, params=dict(q='docs', page=2, language='Python',
+                    max_age_days=7, unassigned_only=True, good_first_issue_only=True)).json()
             self.assertEqual([i['repo'] for i in result['results']], ['outside/project'])
             self.assertTrue(result['has_more'] and result['incomplete'])
             check = self.client.get(url + '/start', params=dict(repo='outside/project', number=42, github_id=123))
@@ -343,6 +352,8 @@ class APITests(unittest.TestCase):
                 hit, dict(hit, id=6, title='Python pytest', html_url='https://github.com/other/docs/issues/2'),
                 dict(hit, id=7, title='Python pytest', labels=[{'name': 'good first issue'}],
                      html_url='https://github.com/other/docs/issues/3'),
+                dict(hit, id=10, title='Python pytest', assignees=[{'login': 'dev'}],
+                     html_url='https://github.com/other/docs/issues/4'),
                 dict(hit, id=8, title='Release checklist')]})
 
         def client(**options):
