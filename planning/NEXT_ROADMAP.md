@@ -27,6 +27,19 @@ For the pilot, keep the first success signal simple. A student selects an
 issue and names a feasible next action. Track attempts separately. Publish
 sample sizes and incomplete outcomes so the pitch reflects what was observed.
 
+## Evidence checkpoint: December 26, 2026
+
+The live API rehearsal passed for discovery, an issue brief, saved next steps,
+linked submission checks, mentor export and session cleanup. See the
+[verification record](../docs/workflow-verification.md). Offline integration
+tests cover resuming saved progress after app recreation with a stable database,
+session key and cookie, including ownership and reset behavior. Local demo
+instructions now explain how to retain that key.
+
+Independent relevance ratings and student first-step observations remain
+pending. Collect those before choosing a discovery or ranking change. Browser
+redesign and hosted verification remain deferred.
+
 ## University demo checkpoint for January 17, 2027
 
 Revisit the university demo and Codex credit request after 25 days. Review the

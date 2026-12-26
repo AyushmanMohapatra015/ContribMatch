@@ -1,5 +1,13 @@
 # Anonymous sessions and profile ownership
 
+Saved contribution progress, next-step notes and linked submissions can resume
+after an application restart when the database, `SESSION_SECRET` and browser
+session cookie are retained. An unset key is generated anew at startup. Changing
+the key rejects existing cookies with `401`; it does not recover or transfer
+their saved progress to a fresh session. Resetting a session invalidates its old
+cookie across restarts. Preserve the key in an ignored `.env` file for local
+demos; see [demo setup](demo.md). Anonymous sessions have no account recovery.
+
 V2-06 adds a session ownership boundary, not verified user accounts or GitHub
 OAuth. Users may describe any public GitHub profile; their saved preferences
 belong to their browser session. Keep paid public-agent access disabled until
