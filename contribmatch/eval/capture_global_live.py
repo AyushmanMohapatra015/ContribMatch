@@ -1,6 +1,7 @@
 """Capture the mixed-language live comparison and export a blind review packet."""
 
 import argparse
+import csv
 import json
 import random
 from datetime import datetime, timezone
@@ -111,6 +112,13 @@ def main():
     args.output.mkdir()
     (args.output / 'capture.json').write_text(json.dumps(bundle, indent=2) + '\n', encoding='utf-8')
     (args.output / 'review.txt').write_text(review_packet(bundle), encoding='utf-8')
+    with (args.output / 'review-answers.csv').open('x', newline='', encoding='utf-8') as handle:
+        writer = csv.DictWriter(handle, fieldnames=[
+            'reviewer_id', 'question', 'relevance', 'feasible_first_step',
+            'action_or_blocker', 'evidence_or_state_change',
+        ])
+        writer.writeheader()
+        writer.writerows({'question': number} for number in range(1, len(bundle['review_order']) + 1))
     print(f"Captured {len(bundle['review_order'])} unique issues, including "
           f"{len(bundle['secondary_only_ids'])} from the Rust query alone. Ratings pending.")
 

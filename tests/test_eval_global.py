@@ -1,7 +1,11 @@
+import csv
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from contribmatch.eval.capture_global_live import capture as capture_live, review_packet
+from contribmatch.eval.capture_global_live import main as capture_main
 from contribmatch.eval.label import batch_questions
 from contribmatch.eval.prepare_global import capture
 from contribmatch.eval.run import evaluate
@@ -9,6 +13,23 @@ from test_search import Encoder
 
 
 class LiveGlobalEvaluationTests(unittest.TestCase):
+    def test_capture_command_exports_blank_answers_in_question_order(self):
+        bundle = {'review_order': [8, 3], 'secondary_only_ids': [3]}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'review'
+            with patch('sys.argv', ['capture', '--output', str(output)]), patch(
+                'contribmatch.eval.capture_global_live.capture', return_value=bundle
+            ), patch('contribmatch.eval.capture_global_live.review_packet', return_value='Questions'), patch(
+                'builtins.print'
+            ):
+                capture_main()
+            with (output / 'review-answers.csv').open(newline='', encoding='utf-8') as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual([row['question'] for row in rows], ['1', '2'])
+            self.assertTrue(all(value == '' for row in rows
+                                for key, value in row.items() if key != 'question'))
+            self.assertEqual((output / 'review.txt').read_text(encoding='utf-8'), 'Questions')
+
     @patch('contribmatch.api.recommend.apply_repository_health', side_effect=lambda rows, **_: rows)
     def test_blind_packet_keeps_secondary_hits_beyond_the_ranker_limit(self, _):
         def item(number):
