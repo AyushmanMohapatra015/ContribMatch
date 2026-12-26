@@ -26,7 +26,8 @@ class ProfileRankingTests(unittest.TestCase):
         db = connect(self.path)
         try:
             repo = dict(repository(), language=None, topics=[])
-            store_repository(db, repo, [issue(), dict(issue(), id=21, number=2, title='rust compiler')])
+            store_repository(db, repo, [issue(), dict(issue(), id=21, number=2, title='rust compiler',
+                                                    html_url='https://github.com/owner/repo/issues/2')])
             index_issues(db, self.encoder)
         finally:
             db.close()

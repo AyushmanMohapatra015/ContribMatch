@@ -22,7 +22,8 @@ class SearchTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         repo = repository()
         repo.update(language=None, topics=[])
-        store_repository(self.db, repo, [issue(), dict(issue(), id=21, number=2, title='rust compiler')])
+        store_repository(self.db, repo, [issue(), dict(issue(), id=21, number=2, title='rust compiler',
+                                                    html_url='https://github.com/owner/repo/issues/2')])
         self.encoder = Encoder()
 
     def test_index_is_idempotent_and_search_channels_work(self):

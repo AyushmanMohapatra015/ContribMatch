@@ -157,6 +157,7 @@ def _seed_synthetic_database(db_path: Path, encoder: FakeSmokeEncoder, extra_iss
 
     for index in range(extra_issues):
         py_issues.append(dict(py_issues[0], id=9300+index, number=300+index,
+                              html_url=f'https://github.com/pallets/pytest-smoke/issues/{300+index}',
                               title=f'Extra python testing case {index}', labels=[{'name':'testing'}]))
     db = connect(db_path)
     try:
