@@ -58,7 +58,8 @@ class APITests(unittest.TestCase):
 
     def test_start_issue_checks_identity_and_keeps_status_when_guide_is_missing(self):
         guide = 'https://github.com/owner/repo/blob/main/CONTRIBUTING.md'
-        payload = {'id': 20, 'state': 'closed', 'assignees': [{'login': 'someone'}]}
+        payload = {'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                   'state': 'closed', 'assignees': [{'login': 'someone'}]}
 
         def respond(request):
             self.assertNotIn('authorization', request.headers)
@@ -83,6 +84,80 @@ class APITests(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 502)
             self.assertEqual(self.client.get('/api/v1/search/999/start').status_code, 404)
 
+    def test_start_rejects_mismatched_identity_before_fetching_other_evidence(self):
+        valid = {'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                 'state': 'open', 'locked': False, 'assignees': []}
+        payload = valid
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            self.assertEqual(request.url.path, '/repos/owner/repo/issues/1')
+            return httpx.Response(200, json=payload)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        changes = [{'html_url': 'https://github.com/new-owner/moved/issues/1'}, {'number': 2},
+                   {'number': True}, {'number': '1'}, {'id': '20'}, {'id': 99},
+                   {'html_url': None}, {'html_url': 'https://github.com/owner/repo/pull/1'},
+                   {'html_url': 'https://github.com.evil.test/owner/repo/issues/1'},
+                   {'pull_request': {}}, {'assignees': None}, {'state': 'unknown'}]
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for change in changes + [{field: None} for field in ('id', 'number', 'html_url')]:
+                payload = dict(valid, **change)
+                for endpoint in endpoints:
+                    with self.subTest(change=change, endpoint=endpoint):
+                        requests.clear()
+                        result = self.client.get(endpoint)
+                        self.assertEqual(result.status_code, 502, result.text)
+                        self.assertNotIn('brief', result.json())
+                        self.assertEqual(requests, ['/repos/owner/repo/issues/1'])
+
+    def test_moved_issue_redirect_cannot_mix_new_issue_with_old_repository(self):
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == '/repos/owner/repo/issues/1':
+                return httpx.Response(301, headers={'Location': '/repos/new-owner/moved/issues/2'})
+            self.assertEqual(request.url.path, '/repos/new-owner/moved/issues/2')
+            return httpx.Response(200, json={'id': 20, 'number': 2, 'state': 'open', 'locked': False,
+                                             'html_url': 'https://github.com/new-owner/moved/issues/2', 'assignees': []})
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for endpoint in ('/api/v1/search/1/start',
+                             '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'):
+                requests.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 502)
+                self.assertIn('may have moved', response.json()['detail'])
+                self.assertEqual(len(requests), 2)
+
+    def test_live_check_timestamp_is_timezone_aware_and_accepts_url_case(self):
+        def respond(request):
+            if request.url.path.endswith('/issues/1'):
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'closed', 'assignees': [],
+                                                 'html_url': 'https://github.com/OWNER/REPO/issues/1'})
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        before = datetime.now(timezone.utc)
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            response = self.client.get('/api/v1/search/1/start')
+        self.assertEqual(response.status_code, 200, response.text)
+        checked = datetime.fromisoformat(response.json()['checked_at'])
+        self.assertIsNotNone(checked.tzinfo)
+        self.assertLessEqual(before, checked)
+        self.assertLessEqual(checked, datetime.now(timezone.utc))
+
     def test_live_check_uses_bounded_timeline_and_reports_partial_coverage(self):
         pull = 'https://github.com/owner/repo/pull/12'
         base = '/repos/owner/repo/issues/1'
@@ -90,7 +165,8 @@ class APITests(unittest.TestCase):
 
         def respond(request):
             if request.url.path == base:
-                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': [],
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'state': 'open', 'assignees': [],
                                                  'updated_at': '2020-01-01T00:00:00Z'})
             if request.url.path != base + '/timeline':
                 return httpx.Response(404)
@@ -127,7 +203,8 @@ class APITests(unittest.TestCase):
                     await asyncio.Event().wait()
                 if issue_mode == 'limited':
                     return httpx.Response(429, headers={'Retry-After': '18'})
-                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': []})
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'state': 'open', 'assignees': []})
             if request.url.path == base + '/dependencies/blocked_by':
                 return httpx.Response(200, json=[{'state': 'open', 'html_url': blocker}])
             if request.url.path == base + '/timeline':
@@ -158,7 +235,8 @@ class APITests(unittest.TestCase):
 
     def test_start_brief_uses_verified_repo_paths_and_defers_when_evidence_is_missing(self):
         base = '/repos/owner/repo'
-        issue = {'id': 20, 'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests for empty input'}
+        issue = {'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                 'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests for empty input'}
         paths = []
         timeline_ok = True
         context_ok = True
@@ -192,6 +270,15 @@ class APITests(unittest.TestCase):
             self.assertEqual(indexed['starting_point'], {'path': 'tests', 'url': path})
             self.assertEqual(indexed['setup_reference']['kind'], 'readme')
             self.assertIn(path, indexed['first_step']['sources'])
+
+            issue.pop('locked')
+            paths.clear()
+            uncertain = self.client.get('/api/v1/search/1/start').json()['brief']
+            self.assertEqual(uncertain['availability'], 'confirm_first')
+            self.assertIsNone(uncertain['starting_point'])
+            self.assertIn('confirm', uncertain['first_step']['instruction'])
+            self.assertNotIn(base, paths)
+            issue['locked'] = False
 
             global_url = '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'
             for flag, expected in (('archived', 'repository_archived'), ('disabled', 'repository_disabled')):
@@ -258,7 +345,8 @@ class APITests(unittest.TestCase):
             requests.append(request.url.path)
             self.assertNotIn('authorization', request.headers)
             if request.url.path == base:
-                return httpx.Response(200, json={'id': 20, 'state': 'open', 'assignees': [], 'title': 'Add tests'})
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'state': 'open', 'assignees': [], 'title': 'Add tests'})
             if request.url.path == base + '/timeline':
                 return httpx.Response(200, json=[])
             if request.url.path == base + '/dependencies/blocked_by':
@@ -313,7 +401,7 @@ class APITests(unittest.TestCase):
                     dict(hit, updated_at=None)],
                     'total_count': 22, 'incomplete_results': True})
             if request.url.path == '/repos/outside/project/issues/42':
-                return httpx.Response(200, json=dict(hit, assignees=[]))
+                return httpx.Response(200, json=dict(hit, number=42, assignees=[]))
             return httpx.Response(404)
 
         def client(**options):

@@ -135,9 +135,15 @@ async def check_issue(repo, number, github_id):
             raise HTTPException(504, 'GitHub took too long to refresh the issue. Check it directly.') from None
         except (GitHubError, ValueError):
             raise HTTPException(502, 'Could not refresh this issue. Check GitHub directly.') from None
-        if (issue.get('id') != github_id or issue.get('state') not in ('open', 'closed')
+        expected_url = f'https://github.com/{repo}/issues/{number}'
+        if (type(issue.get('id')) is not int or issue['id'] != github_id
+                or type(issue.get('number')) is not int or issue['number'] != number
+                or not isinstance(issue.get('html_url'), str)
+                or issue['html_url'].casefold() != expected_url.casefold()
+                or issue.get('state') not in ('open', 'closed')
                 or not isinstance(issue.get('assignees'), list) or 'pull_request' in issue):
-            raise HTTPException(502, 'Could not verify the issue. Check GitHub directly.')
+            raise HTTPException(502, 'Could not verify the requested issue. It may have moved; check GitHub directly.')
+        checked_at = datetime.now(timezone.utc).isoformat()
         events, complete = None, False
         dependencies, dependency_page_complete = None, False
         if issue['state'] == 'open':
@@ -169,7 +175,7 @@ async def check_issue(repo, number, github_id):
                 root = await asyncio.wait_for(client.get_repo_context(repo), timeout=2)
             except (GitHubError, TimeoutError):
                 pass
-    return {'state': issue['state'], 'assignees': len(issue['assignees']), 'guide': guide,
+    return {'state': issue['state'], 'checked_at': checked_at, 'assignees': len(issue['assignees']), 'guide': guide,
             'activity': activity, 'brief': build_brief(repo, number, workflow, status, activity, dependencies, guide, root)}
 
 

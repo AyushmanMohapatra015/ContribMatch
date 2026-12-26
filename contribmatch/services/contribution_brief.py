@@ -56,7 +56,7 @@ def availability(issue, activity, dependencies):
         return 'blocked_by_open_issue'
     if issue['assignees'] or activity['referencing_open_pull_requests'] or activity['recent_claim_comments']:
         return 'check_existing_work'
-    if (issue_labels(issue) & BLOCKERS or activity['inactive_90_days']
+    if (issue.get('locked') is not False or issue_labels(issue) & BLOCKERS or activity['inactive_90_days']
             or activity['timeline_coverage'] != 'complete' or dependencies['coverage'] != 'complete'):
         return 'confirm_first'
     return 'no_conflict_observed'

@@ -9,6 +9,8 @@ credits are required for this suite.
 | Invalid/unknown username | Input validation or safe 404; user can enter skills manually. |
 | No usable public language/topic signals | 422 asking for manual skills; no meaningless profile is saved. Manual skills can supplement empty public signals. |
 | GitHub rate limit | Honor retry interval; reuse cached public signals for an existing username with an explicit warning. Preserve existing manual skills when not replaced. No cached profile means 503 with Retry-After. |
+| Live issue identity mismatch | Both start endpoints return safe 502 before requesting blockers, timeline, repository metadata or guides if the returned ID, number or canonical URL does not match. Transferred issues and renamed repositories require checking the current GitHub location. |
+| Unknown issue lock status | Preserve known availability warnings; otherwise ask the contributor to confirm readiness before editing. Only explicit `locked=false` permits edit guidance. Successful issue checks include `checked_at` for when the issue response was verified. |
 | Model missing/incompatible | Safe 503; keyword search remains usable. Models are lazy-loaded, never downloaded at API startup. |
 | Stale source data | Search/recommendation results carry per-issue indexed_at; UI marks snapshots older than 24 hours and links to GitHub. This is not a live status guarantee. |
 | Malformed tool arguments / excessive batch | Partial result; no malformed/budget-exceeding batch executes. No automatic paid retry. |
