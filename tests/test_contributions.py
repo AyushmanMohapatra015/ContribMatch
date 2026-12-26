@@ -2,7 +2,7 @@ from contextlib import closing
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from contribmatch.config import Settings
 from contribmatch.database import SCHEMA_VERSION, connect
 from contribmatch.main import create_app
-from contribmatch.services.github_client import GitHubClient
+from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
 from contribmatch.sessions import COOKIE, IDLE_SECONDS
 
 PATH = '/api/v1/contributions'
@@ -19,6 +19,82 @@ PULL_URL = 'https://github.com/another-org/another-repo/pull/43'
 
 
 class ContributionTests(unittest.TestCase):
+    def test_batch_status_preserves_completed_checks_and_saved_progress(self):
+        from contribmatch.api.contributions import GitHubStatus
+        from datetime import datetime, timezone
+
+        with TestClient(create_app(self.settings)) as client:
+            entries = [self.save(client, f'https://github.com/example/repo/issues/{number}')
+                       for number in range(1, 5)]
+            verified = GitHubStatus(kind='issue', state='closed', url=entries[0]['url'],
+                                    checked_at=datetime.now(timezone.utc))
+            payload = {'entry_ids': [entry['id'] for entry in entries]}
+            for failure, expected in ((GitHubRateLimitError(15), 'rate_limited'), (TimeoutError(), 'timeout')):
+                with self.subTest(expected=expected), patch(
+                    'contribmatch.api.contributions._read_github_status',
+                    new=AsyncMock(side_effect=[verified, GitHubError('Unavailable'), failure]),
+                ) as read:
+                    response = client.post(f'{PATH}/status', json=payload)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    rows = response.json()
+                    self.assertEqual([row['contribution']['id'] for row in rows], payload['entry_ids'])
+                    self.assertEqual(rows[0]['github']['state'], 'closed')
+                    self.assertIsNone(rows[0]['error'])
+                    self.assertEqual(rows[1]['error'], 'github_unavailable')
+                    self.assertEqual([row['error'] for row in rows[2:]], [expected, expected])
+                    self.assertIsNone(rows[3]['github'])
+                    self.assertEqual(read.await_count, 3)
+            self.assertEqual(client.get(PATH).json()[::-1], entries)
+
+    def test_batch_status_validates_ownership_and_bounds_before_github_requests(self):
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client)
+            client.cookies.clear()
+            with patch('contribmatch.api.contributions.GitHubClient') as github:
+                response = client.post(f'{PATH}/status', json={'entry_ids': [entry['id']]})
+                self.assertEqual(response.status_code, 404)
+                for ids in ([], [entry['id']] * 6, ['invalid']):
+                    self.assertEqual(client.post(f'{PATH}/status', json={'entry_ids': ids}).status_code, 422)
+                github.assert_not_called()
+
+    def test_version_six_saved_contributions_migrate_with_empty_next_steps(self):
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client, status='in_progress')
+            cookie = dict(client.cookies)
+        with closing(connect(self.path)) as db:
+            db.executescript('ALTER TABLE contributions DROP COLUMN next_step; PRAGMA user_version=6;')
+        with TestClient(create_app(self.settings)) as client:
+            client.cookies.update(cookie)
+            migrated, = client.get(PATH).json()
+            self.assertEqual(migrated, entry)
+            self.assertEqual(migrated['next_step'], '')
+            self.assertEqual(client.put(f"{PATH}/{entry['id']}/next-step",
+                                       json={'next_step': 'Read the reproduction'}).status_code, 200)
+
+    def test_next_step_persists_through_status_updates_and_exports_only_when_requested(self):
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client)
+            endpoint = f"{PATH}/{entry['id']}/next-step"
+            note = 'Read the existing test.\nReproduce the empty-input failure.'
+            response = client.put(endpoint, json={'next_step': note})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['next_step'], note)
+            self.assertEqual(self.save(client, status='in_progress')['next_step'], note)
+            cookie = dict(client.cookies)
+            with TestClient(create_app(self.settings)) as visitor:
+                self.assertEqual(visitor.put(endpoint, json={'next_step': 'Overwrite'}).status_code, 404)
+            payload = {'entry_ids': [entry['id']]}
+            self.assertNotIn(note.splitlines()[0], client.post(f'{PATH}/export', json=payload).text)
+            payload['include_next_steps'] = True
+            exported = client.post(f'{PATH}/export', json=payload).text
+            self.assertIn('Next step (self-reported)', exported)
+            self.assertIn('    Reproduce the empty-input failure.', exported)
+            self.assertEqual(client.put(endpoint, json={'next_step': 'x' * 1001}).status_code, 422)
+        with TestClient(create_app(self.settings)) as resumed:
+            resumed.cookies.update(cookie)
+            self.assertEqual(resumed.get(PATH).json()[0]['next_step'], note)
+            self.assertEqual(resumed.put(endpoint, json={'next_step': ''}).json()['next_step'], '')
+
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.path = Path(directory) / 'contributions.db'
