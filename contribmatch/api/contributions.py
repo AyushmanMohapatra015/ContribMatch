@@ -49,16 +49,32 @@ class Contribution(ContributionUpdate):
     updated_at: datetime
     source: Literal['self_reported'] = 'self_reported'
     next_step: str = ''
+    submission_url: str | None = None
 
 
 class NextStepUpdate(BaseModel):
     next_step: str = Field(max_length=1000)
 
 
+class SubmissionUpdate(BaseModel):
+    submission_url: str | None = Field(max_length=2048)
+
+    @field_validator('submission_url')
+    @classmethod
+    def normalize_submission(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        url = ContributionUpdate.normalize_link(value)
+        if GITHUB_LINK.fullmatch(url)[3] != 'pull':
+            raise ValueError('Use a GitHub pull request URL')
+        return url
+
+
 class ShortlistExport(BaseModel):
     entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_CONTRIBUTIONS)
     include_github_status: bool = False
     include_next_steps: bool = False
+    include_submission_links: bool = False
 
 
 class GitHubStatus(BaseModel):
@@ -76,17 +92,18 @@ class ContributionStatus(BaseModel):
 
 class ShortlistStatusRequest(BaseModel):
     entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_VERIFIED_EXPORT_ENTRIES)
+    target: Literal['saved', 'submission'] = 'saved'
 
 
 class ShortlistStatus(BaseModel):
     contribution: Contribution
     github: GitHubStatus | None = None
-    error: Literal['timeout', 'rate_limited', 'github_unavailable'] | None = None
+    error: Literal['timeout', 'rate_limited', 'github_unavailable', 'no_submission'] | None = None
 
 
 def _owned_contribution(path, owner, entry_id):
     with closing(connect(path)) as db:
-        row = db.execute('SELECT id, url, status, updated_at, next_step FROM contributions WHERE owner_session_id=? AND id=?',
+        row = db.execute('SELECT id, url, status, updated_at, next_step, submission_url FROM contributions WHERE owner_session_id=? AND id=?',
                          (owner, entry_id)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail='Contribution not found')
@@ -124,14 +141,18 @@ async def _read_github_status(client: GitHubClient, entry: Contribution) -> GitH
     return GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
 
 
-async def _shortlist_status(entries: list[Contribution]) -> list[ShortlistStatus]:
-    results = {}
+async def _shortlist_status(entries: list[Contribution], *, target: Literal['saved', 'submission'] = 'saved') -> list[ShortlistStatus]:
+    results = {entry.id: ShortlistStatus(contribution=entry, error='no_submission')
+               for entry in entries if target == 'submission' and entry.submission_url is None}
     pending_error = 'timeout'
     try:
         async with asyncio.timeout(GITHUB_STATUS_TIMEOUT), GitHubClient(token='', max_retries=0, max_wait=0) as client:
             for entry in entries:
+                if entry.id in results:
+                    continue
+                linked = entry.model_copy(update={'url': entry.submission_url}) if target == 'submission' else entry
                 try:
-                    github = await _read_github_status(client, entry)
+                    github = await _read_github_status(client, linked)
                 except GitHubRateLimitError:
                     pending_error = 'rate_limited'
                     break
@@ -167,7 +188,7 @@ async def _shortlist_evidence(entries: list[Contribution]) -> dict[str, str]:
 def _session_contributions(request: Request) -> list[Contribution]:
     with closing(connect(request.app.state.settings.database_path)) as db:
         rows = db.execute(
-            'SELECT id, url, status, updated_at, next_step FROM contributions '
+            'SELECT id, url, status, updated_at, next_step, submission_url FROM contributions '
             'WHERE owner_session_id=? ORDER BY updated_at DESC, id',
             (session_id(request),),
         ).fetchall()
@@ -190,7 +211,7 @@ def _selected_contributions(request: Request, entry_ids: list[str]) -> list[Cont
 @router.post('/status')
 async def check_shortlist_status(request: Request, payload: ShortlistStatusRequest) -> list[ShortlistStatus]:
     selected = await run_in_threadpool(_selected_contributions, request, payload.entry_ids)
-    return await _shortlist_status(selected)
+    return await _shortlist_status(selected, target=payload.target)
 
 
 @router.post('/export', response_class=PlainTextResponse)
@@ -207,6 +228,8 @@ async def export_shortlist(request: Request, payload: ShortlistExport) -> str:
     lines.append('')
     for entry in selected:
         lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
+        if payload.include_submission_links and entry.submission_url:
+            lines.append(f'  Linked PR (self-reported) | {entry.submission_url}')
         if payload.include_next_steps and entry.next_step:
             lines.append('  Next step (self-reported)')
             lines.extend('    ' + line for line in entry.next_step.splitlines())
@@ -237,7 +260,7 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
         # Serialize creation so parallel requests cannot exceed the session limit.
         db.execute('BEGIN IMMEDIATE')
         existing = db.execute(
-            'SELECT id, url, status, updated_at, next_step FROM contributions WHERE owner_session_id=? AND url=?',
+            'SELECT id, url, status, updated_at, next_step, submission_url FROM contributions WHERE owner_session_id=? AND url=?',
             (owner, payload.url),
         ).fetchone()
         updated_at = datetime.now(UTC).isoformat()
@@ -246,7 +269,7 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
                 return Contribution.model_validate(dict(existing))
             row = db.execute(
                 'UPDATE contributions SET status=?, updated_at=? WHERE owner_session_id=? AND id=? '
-                'RETURNING id, url, status, updated_at, next_step',
+                'RETURNING id, url, status, updated_at, next_step, submission_url',
                 (payload.status, updated_at, owner, existing['id']),
             ).fetchone()
         else:
@@ -257,7 +280,7 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
                 raise HTTPException(status_code=409, detail='Remove an entry before saving another contribution')
             row = db.execute(
                 'INSERT INTO contributions (id, owner_session_id, url, status, updated_at) '
-                'SELECT ?, id, ?, ?, ? FROM sessions WHERE id=? RETURNING id, url, status, updated_at, next_step',
+                'SELECT ?, id, ?, ?, ? FROM sessions WHERE id=? RETURNING id, url, status, updated_at, next_step, submission_url',
                 (uuid4().hex, payload.url, payload.status, updated_at, owner),
             ).fetchone()
             if row is None:
@@ -270,8 +293,21 @@ def update_next_step(request: Request, entry_id: EntryId, payload: NextStepUpdat
     with closing(connect(request.app.state.settings.database_path)) as db, db:
         row = db.execute(
             'UPDATE contributions SET next_step=?, updated_at=? WHERE owner_session_id=? AND id=? '
-            'RETURNING id, url, status, updated_at, next_step',
+            'RETURNING id, url, status, updated_at, next_step, submission_url',
             (payload.next_step.strip(), datetime.now(UTC).isoformat(), session_id(request), entry_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail='Contribution not found')
+    return Contribution.model_validate(dict(row))
+
+
+@router.put('/{entry_id}/submission')
+def update_submission(request: Request, entry_id: EntryId, payload: SubmissionUpdate) -> Contribution:
+    with closing(connect(request.app.state.settings.database_path)) as db, db:
+        row = db.execute(
+            'UPDATE contributions SET submission_url=?, updated_at=? WHERE owner_session_id=? AND id=? '
+            'RETURNING id, url, status, updated_at, next_step, submission_url',
+            (payload.submission_url, datetime.now(UTC).isoformat(), session_id(request), entry_id),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail='Contribution not found')

@@ -94,6 +94,22 @@ is validated for the entire selection before contacting GitHub. The batch
 shares an eight-second limit and preserves completed checks when later checks
 fail. GitHub status checks preserve self-reported progress and next-step notes.
 
+Link a submitted PR to a saved contribution with
+`PUT /api/v1/contributions/{entry_id}/submission` and
+`{"submission_url": "https://github.com/owner/repo/pull/123"}`.
+Use `null` to clear the association. The link persists with the contribution
+and supports PRs in another repository. Linking a PR preserves the recorded
+progress status. Set `include_submission_links: true` on a mentor export
+to include these associations, labelled self-reported.
+
+To check linked PRs, send `target: "submission"` with the existing batch-status
+request. Results include the original saved contribution and the checked PR URL,
+state, and timestamp. A contribution without a linked PR returns
+`no_submission`. The default target remains the saved link.
+The association is supplied by the student. GitHub verification establishes the
+PR's current state. Review the issue and PR to establish whether the work
+addresses the issue. Schema version 8 preserves existing notes and progress.
+
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode
 to keep search terms on the server or to search while GitHub is unavailable.

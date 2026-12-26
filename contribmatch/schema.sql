@@ -214,5 +214,6 @@ CREATE TABLE contributions (
     status TEXT NOT NULL CHECK(status IN ('saved', 'in_progress', 'submitted')),
     updated_at TEXT NOT NULL,
     next_step TEXT NOT NULL DEFAULT '' CHECK(length(next_step)<=1000),
+    submission_url TEXT CHECK(submission_url IS NULL OR length(submission_url)<=2048),
     UNIQUE (owner_session_id, url)
 );
