@@ -204,7 +204,9 @@ class GitHubClient:
     async def _object(self, path: str) -> dict:
         return self._json(await self._request(path), dict)
 
-    async def search_public_issues(self, query: str, page: int, per_page=10) -> dict:
+    async def search_public_issues(self, query: str, page: int, per_page=10, *,
+                                   updated_since: datetime | None = None, unassigned_only: bool = False,
+                                   good_first_issue_only: bool = False) -> dict:
         response = await self._request('/search/issues', params={
             'q': query, 'page': page, 'per_page': per_page,
         }, max_bytes=4_000_000, allow_redirects=False)
@@ -215,17 +217,32 @@ class GitHubClient:
         for item in data['items']:
             if not isinstance(item, dict) or item.get('state') != 'open' or 'pull_request' in item:
                 continue
+            assignees = item.get('assignees')
+            if unassigned_only and (assignees != [] or item.get('assignee') is not None):
+                continue
+            updated_at = item.get('updated_at')
+            if updated_since is not None:
+                try:
+                    if datetime.fromisoformat(updated_at) < updated_since:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+            raw_labels = item.get('labels')
+            labels = [
+                label['name'] for label in (raw_labels if isinstance(raw_labels, list) else [])
+                if isinstance(label, dict) and isinstance(label.get('name'), str)
+            ]
+            if good_first_issue_only and not any(label.casefold() == 'good first issue' for label in labels):
+                continue
             match = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9]\d*)',
                                  str(item.get('html_url')), re.ASCII)
             if not match or type(item.get('id')) is not int or not isinstance(item.get('title'), str):
                 continue
             results.append(dict(github_id=item['id'], repo=_repository(match[1]), number=int(match[2]),
                                 html_url=item['html_url'], title=item['title'],
-                                updated_at=item.get('updated_at'), comments_count=item.get('comments', 0),
+                                updated_at=updated_at, comments_count=item.get('comments', 0),
                                 snippet=' '.join(str(item.get('body') or '')[:600].split())[:250],
-                                labels=[label['name'] for label in item.get('labels') or []
-                                        if isinstance(label, dict) and isinstance(label.get('name'), str)],
-                                assignee_count=len(item.get('assignees') or [])))
+                                labels=labels, assignee_count=len(assignees) if isinstance(assignees, list) else 0))
         return dict(results=results, has_more=page * per_page < min(1000, data['total_count']),
                     incomplete=bool(data.get('incomplete_results')))
 

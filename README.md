@@ -14,6 +14,8 @@ hosting remain pending. See the [release checklist](docs/final-acceptance-checkl
 
 **Global GitHub** is the default browser search. It sends the query and filters
 to GitHub anonymously and displays open public issues in GitHub search order.
+Global search and matches verify the requested update age, unassigned status,
+and exact good first issue label against the returned issue fields.
 Try `documentation` with Python, Unassigned only and Good first issue label only.
 Results can be saved in the tab and checked again without importing a repository.
 GitHub rate limits apply. The browser shows up to 100 pages of 10 issues per query.
