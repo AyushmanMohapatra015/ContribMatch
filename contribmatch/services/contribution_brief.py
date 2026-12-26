@@ -36,6 +36,8 @@ def issue_labels(issue):
 def availability(issue, activity, dependencies):
     if issue['state'] == 'closed':
         return 'closed'
+    if issue.get('locked') is True:
+        return 'discussion_locked'
     if dependencies['open_issue_urls']:
         return 'blocked_by_open_issue'
     if issue['assignees'] or activity['referencing_open_pull_requests'] or activity['recent_claim_comments']:
@@ -61,6 +63,8 @@ def build_brief(repo, number, workflow, status, activity, dependencies, guide, r
     sources = [issue_url]
     if status == 'closed':
         instruction = 'Choose an open issue.'
+    elif status == 'discussion_locked':
+        instruction = 'The issue conversation is locked on GitHub. Choose an issue where you can discuss the change.'
     elif status == 'blocked_by_open_issue':
         instruction = 'Review the linked blockers. Ask whether you can help with a blocker or choose another issue.'
         sources += dependencies['open_issue_urls'][:3]
