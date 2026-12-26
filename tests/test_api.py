@@ -176,7 +176,7 @@ class APITests(unittest.TestCase):
                 return httpx.Response(200, json=[], headers={'Link':
                     f'<{path}&page=2>; rel="next", <{path}&page=4>; rel="last"'})
             return httpx.Response(200, json=[{'event': 'cross-referenced', 'source': {'issue': {
-                'state': 'open', 'pull_request': {}, 'html_url': pull}}}])
+                'number': 12, 'state': 'open', 'pull_request': {}, 'html_url': pull}}}])
 
         def client(**options):
             return GitHubClient(transport=httpx.MockTransport(respond), **options)
@@ -206,7 +206,7 @@ class APITests(unittest.TestCase):
                 return httpx.Response(200, json={'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
                                                  'state': 'open', 'assignees': []})
             if request.url.path == base + '/dependencies/blocked_by':
-                return httpx.Response(200, json=[{'state': 'open', 'html_url': blocker}])
+                return httpx.Response(200, json=[{'state': 'open', 'number': 8, 'html_url': blocker}])
             if request.url.path == base + '/timeline':
                 return httpx.Response(200, json=[])
             self.assertEqual(request.url.path, '/repos/owner/repo/community/profile')
@@ -337,7 +337,7 @@ class APITests(unittest.TestCase):
         blocker = 'https://github.com/other/repo/issues/8'
         closed = 'https://github.com/other/repo/issues/7'
         requests = []
-        dependencies = [{'state': 'open', 'html_url': blocker}, {'state': 'closed', 'html_url': closed}]
+        dependencies = [{'state': 'open', 'number': 8, 'html_url': blocker}, {'state': 'closed', 'number': 7, 'html_url': closed}]
         dependency_status = 200
         next_page = f'<https://api.github.com{base}/dependencies/blocked_by?page=2>; rel="next"'
 
@@ -811,7 +811,7 @@ class APITests(unittest.TestCase):
                 return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
                                                  'html_url': 'https://github.com/owner/repo/issues/1', 'assignees': []})
             if request.url.path == base + '/dependencies/blocked_by':
-                return httpx.Response(200, json=[{'state': 'open', 'html_url': blocker}])
+                return httpx.Response(200, json=[{'state': 'open', 'number': 8, 'html_url': blocker}])
             if request.url.path == base + '/timeline':
                 await asyncio.Event().wait()
             raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
@@ -856,7 +856,7 @@ class APITests(unittest.TestCase):
                     return httpx.Response(
                         200,
                         json=[{'event': 'cross-referenced', 'source': {'issue': {
-                            'state': 'open', 'pull_request': {}, 'html_url': pull}}}],
+                            'number': 12, 'state': 'open', 'pull_request': {}, 'html_url': pull}}}],
                         headers={'Link': f'<{path}&page=2>; rel="next", <{path}&page=4>; rel="last"'},
                     )
                 await asyncio.Event().wait()
@@ -1229,6 +1229,184 @@ class APITests(unittest.TestCase):
             self.assertEqual(refreshed_health['sources'], expected_health['sources'])
             self.assertEqual(len(requests), 6)
 
+
+    def test_start_rejects_foreign_claim_url_and_defers_edits_without_fetching_repo(self):
+        base = '/repos/owner/repo/issues/1'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        requests = []
+        foreign_urls = (
+            'https://github.com/other/repo/issues/1#issuecomment-55',
+            'https://github.com/owner/repo/issues/2#issuecomment-55',
+        )
+        current_url = foreign_urls[0]
+
+        def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                return httpx.Response(200, json={
+                    'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                    'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests',
+                    'updated_at': datetime.now(timezone.utc).isoformat(),
+                })
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/timeline':
+                return httpx.Response(200, json=[{
+                    'event': 'commented',
+                    'user': {'type': 'User', 'login': 'claimer'},
+                    'created_at': datetime.now(timezone.utc).isoformat(),
+                    'body': "I'm working on this right now",
+                    'html_url': current_url,
+                }])
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for foreign_url in foreign_urls:
+                current_url = foreign_url
+                for endpoint in endpoints:
+                    with self.subTest(foreign_url=foreign_url, endpoint=endpoint):
+                        requests.clear()
+                        response = self.client.get(endpoint)
+                        self.assertEqual(response.status_code, 200, response.text)
+                        data = response.json()
+                        self.assertEqual(data['activity']['recent_claim_comments'], [])
+                        self.assertEqual(data['activity']['timeline_coverage'], 'partial')
+                        self.assertEqual(data['brief']['availability'], 'confirm_first')
+                        self.assertIsNone(data['brief']['starting_point'])
+                        self.assertNotIn('/repos/owner/repo', requests)
+                        self.assertNotIn('claimer', response.text)
+                        self.assertNotIn('working on this', response.text)
+
+    def test_start_preserves_verified_warnings_alongside_malformed_companion_rows(self):
+        base = '/repos/owner/repo/issues/1'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        blocker_raw = 'https://github.com/Other/Repo/issues/8'
+        blocker_norm = 'https://github.com/other/repo/issues/8'
+        pr_raw = 'https://github.com/External/Fork/pull/14'
+        pr_norm = 'https://github.com/external/fork/pull/14'
+        mode = 'pr_and_malformed'
+
+        def respond(request):
+            if request.url.path == base:
+                return httpx.Response(200, json={
+                    'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                    'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests',
+                    'updated_at': datetime.now(timezone.utc).isoformat(),
+                })
+            if request.url.path == base + '/dependencies/blocked_by':
+                if mode == 'blocker_and_malformed_closed':
+                    return httpx.Response(200, json=[
+                        {'state': 'open', 'number': 8, 'html_url': blocker_raw},
+                        {'state': 'closed', 'number': 9, 'html_url': 'https://example.com/bad'},
+                    ])
+                if mode == 'malformed_closed_only':
+                    return httpx.Response(200, json=[
+                        {'state': 'closed', 'number': True, 'html_url': 'https://github.com/other/repo/issues/1'},
+                    ])
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/timeline':
+                if mode == 'pr_and_malformed':
+                    return httpx.Response(200, json=[
+                        {'event': 'cross-referenced', 'source': {'issue': {
+                            'number': 14, 'state': 'open', 'pull_request': {}, 'html_url': pr_raw}}},
+                        {'event': 'commented', 'user': {'type': 'User', 'login': ''},
+                         'created_at': 'not-a-date', 'body': 'bad', 'html_url': 'https://example.com/x'},
+                    ])
+                return httpx.Response(200, json=[])
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for endpoint in endpoints:
+                mode = 'pr_and_malformed'
+                res = self.client.get(endpoint)
+                self.assertEqual(res.status_code, 200, res.text)
+                data = res.json()
+                self.assertEqual(data['activity']['timeline_coverage'], 'partial')
+                self.assertEqual(data['activity']['referencing_open_pull_requests'], [pr_norm])
+                self.assertEqual(data['brief']['availability'], 'check_existing_work')
+                self.assertIn(pr_norm, data['brief']['first_step']['sources'])
+
+                mode = 'blocker_and_malformed_closed'
+                res = self.client.get(endpoint)
+                self.assertEqual(res.status_code, 200, res.text)
+                data = res.json()
+                self.assertEqual(data['brief']['blocking_dependencies'],
+                                 {'coverage': 'partial', 'open_issue_urls': [blocker_norm]})
+                self.assertEqual(data['brief']['availability'], 'blocked_by_open_issue')
+                self.assertIn(blocker_norm, data['brief']['first_step']['sources'])
+
+                mode = 'malformed_closed_only'
+                res = self.client.get(endpoint)
+                self.assertEqual(res.status_code, 200, res.text)
+                data = res.json()
+                self.assertEqual(data['brief']['blocking_dependencies'],
+                                 {'coverage': 'partial', 'open_issue_urls': []})
+                self.assertEqual(data['brief']['availability'], 'confirm_first')
+
+    def test_start_keeps_edit_guidance_for_well_formed_non_qualifying_events(self):
+        base = '/repos/owner/repo/issues/1'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        metadata = {'private': False, 'full_name': 'owner/repo', 'default_branch': 'main',
+                    'archived': False, 'disabled': False}
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        def respond(request):
+            if request.url.path == base:
+                return httpx.Response(200, json={
+                    'id': 20, 'number': 1, 'html_url': 'https://github.com/owner/repo/issues/1',
+                    'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests',
+                    'updated_at': now_iso,
+                })
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[
+                    {'state': 'closed', 'number': 7, 'html_url': 'https://github.com/other/repo/issues/7'},
+                ])
+            if request.url.path == base + '/timeline':
+                return httpx.Response(200, json=[
+                    {'event': 'labeled', 'label': {'name': 'good first issue'}},
+                    {'event': 'commented', 'user': {'type': 'Bot', 'login': 'triage-bot'},
+                     'created_at': now_iso, 'body': "I'm working on this",
+                     'html_url': 'https://github.com/Owner/Repo/issues/1#issuecomment-10'},
+                    {'event': 'commented', 'user': {'type': 'User', 'login': 'alice'},
+                     'created_at': now_iso, 'body': 'Could someone clarify the expected behavior?',
+                     'html_url': 'https://github.com/owner/repo/issues/1#issuecomment-11'},
+                    {'event': 'cross-referenced', 'source': {'issue': {
+                        'number': 15, 'state': 'closed', 'pull_request': {},
+                        'html_url': 'https://github.com/other/repo/pull/15'}}},
+                    {'event': 'cross-referenced', 'source': {'issue': {
+                        'number': 16, 'state': 'open',
+                        'html_url': 'https://github.com/other/repo/issues/16'}}},
+                ])
+            if request.url.path == '/repos/owner/repo':
+                return httpx.Response(200, json=metadata)
+            return httpx.Response(404)
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            for endpoint in endpoints:
+                with self.subTest(endpoint=endpoint):
+                    response = self.client.get(endpoint)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    data = response.json()
+                    self.assertEqual(data['activity']['timeline_coverage'], 'complete')
+                    self.assertEqual(data['activity']['recent_claim_comments'], [])
+                    self.assertEqual(data['activity']['referencing_open_pull_requests'], [])
+                    self.assertEqual(data['brief']['blocking_dependencies'],
+                                     {'coverage': 'complete', 'open_issue_urls': []})
+                    self.assertEqual(data['brief']['availability'], 'no_conflict_observed')
+                    self.assertNotIn('triage-bot', response.text)
+                    self.assertNotIn('alice', response.text)
 
 
 if __name__ == '__main__':
