@@ -51,7 +51,8 @@ class AblationTests(unittest.TestCase):
         source=root/'source.db';db=connect(source)
         try:
             initialize(db)
-            store_repository(db,repository(),[dict(issue(),id=100+n,number=n+1,title=f'Python testing task {n}') for n in range(35)])
+            store_repository(db,repository(),[dict(issue(),id=100+n,number=n+1,title=f'Python testing task {n}',
+                html_url=f'https://github.com/owner/repo/issues/{n+1}') for n in range(35)])
             index_issues(db,Encoder())
         finally:
             db.close()

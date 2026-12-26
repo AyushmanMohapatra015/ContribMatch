@@ -127,3 +127,31 @@ filters remain V2-10; repo-context tools remain a later task.
 No reingestion, embedding, download or migration is required for these response
 fields. To use the expanded copy locally, set DATABASE_PATH=data/corpus-v2.db in
 the server's terminal before starting it. Keep AGENT_ENABLED=false for this check.
+
+## Repository identity and rollback guarantees
+
+Ingestion and incremental sync bind requested repository identity, returned
+repository metadata, and every non-PR issue payload before persisting changes:
+
+- Requested `owner/name` slugs and returned `full_name` values must be valid
+  ASCII GitHub `owner/repo` identifiers (no dot segments, extra path segments,
+  percent escapes, control characters, or non-ASCII text).
+- `ingest_repository` and `sync_repository` verify that returned repository
+  metadata matches the requested repository case-insensitively before fetching
+  issues, and `store_repository` enforces the same binding on direct calls.
+  Validated metadata casing is preserved so existing mixed-case repositories
+  (such as `microsoft/TypeScript`) keep stable metadata and embeddings.
+- Non-PR issue payloads must be JSON objects inside a list container and carry
+  a canonical `https://github.com/<owner>/<repo>/issues/<number>` URL matching
+  the repository (case-insensitively) and positive `number`, with no query
+  string, fragment, port, userinfo, pull-request path, or foreign host/repo.
+  Stored `html_url` values are normalized to the validated metadata casing.
+- Within-batch `(github_id, number)` conflicts are rejected before duplicate
+  collapse. Stored repository `full_name`/`github_id` rebindings, cross-repo
+  issue transfers, and stored issue `github_id` or `(repo_id, number)`
+  rebindings are rejected before stale-update skipping.
+- Any validation or write failure rolls back the `repositories`, `issues`,
+  `issues_fts`, and `issue_vectors` transaction atomically and leaves
+  `ingestion_sync_state` unchanged. Stale-update protection, valid duplicate
+  deduplication, PR exclusion, and replay-safe store-then-checkpoint ordering
+  remain unchanged.

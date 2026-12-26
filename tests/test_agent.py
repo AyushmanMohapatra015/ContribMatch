@@ -22,7 +22,8 @@ class AgentToolsTests(unittest.IsolatedAsyncioTestCase):
         db = connect(path)
         try:
             initialize(db)
-            store_repository(db, repository(), [dict(issue(), number=41761)])
+            store_repository(db, repository(), [dict(issue(), number=41761,
+                html_url='https://github.com/owner/repo/issues/41761')])
             index_issues(db, Encoder())
             save_profile(db, Encoder(), manual_skills='Python testing')
         finally:

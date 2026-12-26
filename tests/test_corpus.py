@@ -66,3 +66,43 @@ class CorpusRunTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(summary['failed_repositories'],1)
             self.assertEqual(summary['attempted_repositories'],1)
             self.assertEqual(summary['not_attempted_repositories'],1)
+
+    async def test_ingestion_identity_error_is_safe_and_continues_remaining_repositories(self):
+        import argparse
+        import contextlib
+        import io
+        from unittest.mock import AsyncMock, patch
+        from contribmatch.ingest import run
+        from test_ingest import issue, repository
+        with tempfile.TemporaryDirectory() as temporary:
+            args = argparse.Namespace(path=str(Path(temporary) / 'copy.db'), status=False,
+                incremental=True, repos='owner/one,owner/two', limit=250, since=None)
+            client = AsyncMock()
+            client.__aenter__.return_value = client
+            client.rate_limit = {}
+
+            async def get_repository(repo):
+                if repo == 'owner/one':
+                    return dict(repository(), id=10, full_name='other/hijacked')
+                return dict(repository(), id=11, full_name='owner/two')
+
+            async def get_issues(repo, **kwargs):
+                self.assertEqual(repo, 'owner/two')
+                return [dict(issue(), id=22, number=1, html_url='https://github.com/owner/two/issues/1')]
+
+            client.get_repository.side_effect = get_repository
+            client.get_issues.side_effect = get_issues
+            output = io.StringIO()
+            with patch('contribmatch.ingest.GitHubClient', return_value=client), contextlib.redirect_stdout(output):
+                code = await run(args)
+            self.assertEqual(code, 1)
+            lines = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual(lines[0]['repo'], 'owner/one')
+            self.assertIn('does not match requested repository', lines[0]['error'])
+            self.assertNotIn('other/hijacked', lines[0]['error'])
+            self.assertEqual(lines[1]['repo'], 'owner/two')
+            self.assertEqual(lines[1]['inserted'], 1)
+            self.assertEqual(lines[-1]['failed_repositories'], 1)
+            self.assertEqual(lines[-1]['attempted_repositories'], 2)
+            self.assertEqual(lines[-1]['not_attempted_repositories'], 0)
+            self.assertEqual(lines[-1]['stored_issues'], 1)

@@ -29,14 +29,17 @@ class DiscoveryFiltersTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         # 60 equally relevant Python results would consume an unfiltered top-50.
         py = [dict(issue(), id=100+n, number=n+1, updated_at=self.now.isoformat(),
+                   html_url=f'https://github.com/owner/repo/issues/{n+1}',
                    title='python testing', assignees=[{'login': 'assigned'}]) for n in range(60)]
         store_repository(self.db, repository(), py)
         rust = dict(repository(), id=11, full_name='owner/rust', language='Rust')
         store_repository(self.db, rust, [
             dict(issue(), id=200, number=1, title='python testing rust',
+                 html_url='https://github.com/owner/rust/issues/1',
                  updated_at=(self.now-timedelta(days=7)).isoformat(),
                  labels=[{'name':'Good First Issue'}]),
             dict(issue(), id=201, number=2, title='python testing rust stale',
+                 html_url='https://github.com/owner/rust/issues/2',
                  updated_at=(self.now-timedelta(days=100)).isoformat()),
         ])
         index_issues(self.db, Encoder())

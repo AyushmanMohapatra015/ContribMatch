@@ -30,6 +30,7 @@ class RuntimeBenchmarkTests(unittest.TestCase):
             db=connect(source)
             initialize(db)
             store_repository(db,repository(),[dict(issue(),id=20+n,number=n+1,
+                html_url=f'https://github.com/owner/repo/issues/{n+1}',
                 title=f'task {n}',state='closed' if n==4 else 'open') for n in range(5)])
             db.close()
             before=digest(source)

@@ -24,7 +24,8 @@ class EvaluationTests(unittest.TestCase):
             db=connect(source)
             initialize(db)
             store_repository(db,repository(),[
-                dict(issue(),id=100+n,number=n+1,title=f'Python testing task {n}')
+                dict(issue(),id=100+n,number=n+1,title=f'Python testing task {n}',
+                     html_url=f'https://github.com/owner/repo/issues/{n+1}')
                 for n in range(40)])
             index_issues(db,Encoder())
             prepare(source,Path(temporary)/'eval',Encoder())
@@ -62,7 +63,8 @@ class EvaluationTests(unittest.TestCase):
         self.addCleanup(db.close)
         initialize(db)
         store_repository(db,repository(),[dict(issue(),title='Roadmap'),
-            dict(issue(),id=21,number=2,title='Python testing fix')])
+            dict(issue(),id=21,number=2,title='Python testing fix',
+                 html_url='https://github.com/owner/repo/issues/2')])
         index_issues(db,Encoder())
         profile=save_profile(db,Encoder(),manual_skills='Python testing')
         now=datetime(2026,1,4,tzinfo=timezone.utc)
