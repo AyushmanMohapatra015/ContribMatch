@@ -48,11 +48,17 @@ class Contribution(ContributionUpdate):
     id: str
     updated_at: datetime
     source: Literal['self_reported'] = 'self_reported'
+    next_step: str = ''
+
+
+class NextStepUpdate(BaseModel):
+    next_step: str = Field(max_length=1000)
 
 
 class ShortlistExport(BaseModel):
     entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_CONTRIBUTIONS)
     include_github_status: bool = False
+    include_next_steps: bool = False
 
 
 class GitHubStatus(BaseModel):
@@ -68,9 +74,19 @@ class ContributionStatus(BaseModel):
     github: GitHubStatus
 
 
+class ShortlistStatusRequest(BaseModel):
+    entry_ids: list[EntryId] = Field(min_length=1, max_length=MAX_VERIFIED_EXPORT_ENTRIES)
+
+
+class ShortlistStatus(BaseModel):
+    contribution: Contribution
+    github: GitHubStatus | None = None
+    error: Literal['timeout', 'rate_limited', 'github_unavailable'] | None = None
+
+
 def _owned_contribution(path, owner, entry_id):
     with closing(connect(path)) as db:
-        row = db.execute('SELECT id, url, status, updated_at FROM contributions WHERE owner_session_id=? AND id=?',
+        row = db.execute('SELECT id, url, status, updated_at, next_step FROM contributions WHERE owner_session_id=? AND id=?',
                          (owner, entry_id)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail='Contribution not found')
@@ -108,34 +124,50 @@ async def _read_github_status(client: GitHubClient, entry: Contribution) -> GitH
     return GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
 
 
-async def _shortlist_evidence(entries: list[Contribution]) -> dict[str, str]:
-    evidence = {}
-    pending_note = 'GitHub status was not checked within the export time limit.'
+async def _shortlist_status(entries: list[Contribution]) -> list[ShortlistStatus]:
+    results = {}
+    pending_error = 'timeout'
     try:
         async with asyncio.timeout(GITHUB_STATUS_TIMEOUT), GitHubClient(token='', max_retries=0, max_wait=0) as client:
             for entry in entries:
                 try:
                     github = await _read_github_status(client, entry)
                 except GitHubRateLimitError:
-                    pending_note = 'GitHub status was not verified due to rate limiting.'
+                    pending_error = 'rate_limited'
                     break
                 except GitHubError:
-                    evidence[entry.id] = 'GitHub status could not be verified.'
+                    results[entry.id] = ShortlistStatus(contribution=entry, error='github_unavailable')
                 else:
-                    checked = github.checked_at.strftime('%Y-%m-%d %H:%M UTC')
-                    if github.state == 'unavailable':
-                        evidence[entry.id] = f'GitHub status was unavailable when checked at {checked}.'
-                    else:
-                        evidence[entry.id] = f'GitHub reports {github.state} (checked at {checked}).'
+                    results[entry.id] = ShortlistStatus(contribution=entry, github=github)
     except TimeoutError:
         pass
-    return {entry.id: evidence.get(entry.id, pending_note) for entry in entries}
+    return [results.get(entry.id) or ShortlistStatus(contribution=entry, error=pending_error) for entry in entries]
+
+
+async def _shortlist_evidence(entries: list[Contribution]) -> dict[str, str]:
+    messages = {
+        'timeout': 'GitHub status was not checked within the export time limit.',
+        'rate_limited': 'GitHub status was not verified due to rate limiting.',
+        'github_unavailable': 'GitHub status could not be verified.',
+    }
+    evidence = {}
+    for result in await _shortlist_status(entries):
+        if result.github is None:
+            evidence[result.contribution.id] = messages[result.error]
+            continue
+        github = result.github
+        checked = github.checked_at.strftime('%Y-%m-%d %H:%M UTC')
+        evidence[result.contribution.id] = (
+            f'GitHub status was unavailable when checked at {checked}.' if github.state == 'unavailable'
+            else f'GitHub reports {github.state} (checked at {checked}).'
+        )
+    return evidence
 
 
 def _session_contributions(request: Request) -> list[Contribution]:
     with closing(connect(request.app.state.settings.database_path)) as db:
         rows = db.execute(
-            'SELECT id, url, status, updated_at FROM contributions '
+            'SELECT id, url, status, updated_at, next_step FROM contributions '
             'WHERE owner_session_id=? ORDER BY updated_at DESC, id',
             (session_id(request),),
         ).fetchall()
@@ -147,15 +179,23 @@ def list_contributions(request: Request) -> list[Contribution]:
     return _session_contributions(request)
 
 
+def _selected_contributions(request: Request, entry_ids: list[str]) -> list[Contribution]:
+    entries = {entry.id: entry for entry in _session_contributions(request)}
+    try:
+        return [entries[entry_id] for entry_id in dict.fromkeys(entry_ids)]
+    except KeyError:
+        raise HTTPException(status_code=404, detail='Contribution not found') from None
+
+
+@router.post('/status')
+async def check_shortlist_status(request: Request, payload: ShortlistStatusRequest) -> list[ShortlistStatus]:
+    selected = await run_in_threadpool(_selected_contributions, request, payload.entry_ids)
+    return await _shortlist_status(selected)
+
+
 @router.post('/export', response_class=PlainTextResponse)
 async def export_shortlist(request: Request, payload: ShortlistExport) -> str:
-    entries = {entry.id: entry for entry in await run_in_threadpool(_session_contributions, request)}
-    selected = []
-    for entry_id in dict.fromkeys(payload.entry_ids):
-        entry = entries.get(entry_id)
-        if entry is None:
-            raise HTTPException(status_code=404, detail='Contribution not found')
-        selected.append(entry)
+    selected = await run_in_threadpool(_selected_contributions, request, payload.entry_ids)
 
     evidence = {}
     lines = ['My contribution shortlist', 'Progress is self-reported.']
@@ -167,6 +207,9 @@ async def export_shortlist(request: Request, payload: ShortlistExport) -> str:
     lines.append('')
     for entry in selected:
         lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
+        if payload.include_next_steps and entry.next_step:
+            lines.append('  Next step (self-reported)')
+            lines.extend('    ' + line for line in entry.next_step.splitlines())
         if entry.id in evidence:
             lines.append(f'  {evidence[entry.id]}')
     return '\n'.join(lines) + '\n'
@@ -194,7 +237,7 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
         # Serialize creation so parallel requests cannot exceed the session limit.
         db.execute('BEGIN IMMEDIATE')
         existing = db.execute(
-            'SELECT id, url, status, updated_at FROM contributions WHERE owner_session_id=? AND url=?',
+            'SELECT id, url, status, updated_at, next_step FROM contributions WHERE owner_session_id=? AND url=?',
             (owner, payload.url),
         ).fetchone()
         updated_at = datetime.now(UTC).isoformat()
@@ -203,7 +246,7 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
                 return Contribution.model_validate(dict(existing))
             row = db.execute(
                 'UPDATE contributions SET status=?, updated_at=? WHERE owner_session_id=? AND id=? '
-                'RETURNING id, url, status, updated_at',
+                'RETURNING id, url, status, updated_at, next_step',
                 (payload.status, updated_at, owner, existing['id']),
             ).fetchone()
         else:
@@ -214,12 +257,25 @@ def record_contribution(request: Request, payload: ContributionUpdate) -> Contri
                 raise HTTPException(status_code=409, detail='Remove an entry before saving another contribution')
             row = db.execute(
                 'INSERT INTO contributions (id, owner_session_id, url, status, updated_at) '
-                'SELECT ?, id, ?, ?, ? FROM sessions WHERE id=? RETURNING id, url, status, updated_at',
+                'SELECT ?, id, ?, ?, ? FROM sessions WHERE id=? RETURNING id, url, status, updated_at, next_step',
                 (uuid4().hex, payload.url, payload.status, updated_at, owner),
             ).fetchone()
             if row is None:
                 raise HTTPException(status_code=409, detail='Session ended while saving this contribution')
         return Contribution.model_validate(dict(row))
+
+
+@router.put('/{entry_id}/next-step')
+def update_next_step(request: Request, entry_id: EntryId, payload: NextStepUpdate) -> Contribution:
+    with closing(connect(request.app.state.settings.database_path)) as db, db:
+        row = db.execute(
+            'UPDATE contributions SET next_step=?, updated_at=? WHERE owner_session_id=? AND id=? '
+            'RETURNING id, url, status, updated_at, next_step',
+            (payload.next_step.strip(), datetime.now(UTC).isoformat(), session_id(request), entry_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail='Contribution not found')
+    return Contribution.model_validate(dict(row))
 
 
 @router.delete('/{entry_id}', status_code=204)

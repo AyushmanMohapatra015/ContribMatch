@@ -76,6 +76,24 @@ the API. Each live lookup has a time limit. A slow contribution guide or second
 timeline page can leave the brief incomplete while preserving evidence already
 collected.
 
+Saved contributions support a private next-step note through
+`PUT /api/v1/contributions/{entry_id}/next-step` with
+`{"next_step": "Reproduce the failing test before editing"}`.
+Notes support up to 1,000 characters, persist with the anonymous session, and
+can be cleared with an empty string. Updating contribution status preserves
+the note. To share it with a mentor, set `include_next_steps: true` in
+`POST /api/v1/contributions/export`. Exported notes are labelled self-reported.
+The database migrates existing saved contributions with an empty note.
+
+Use `POST /api/v1/contributions/status` with
+`{"entry_ids": ["saved-entry-id"]}` to refresh up to five saved links together.
+Results retain selection order and include the saved contribution plus either
+a timestamped GitHub status or a `timeout`, `rate_limited`, or
+`github_unavailable` error. Duplicate selections are checked once. Ownership
+is validated for the entire selection before contacting GitHub. The batch
+shares an eight-second limit and preserves completed checks when later checks
+fail. GitHub status checks preserve self-reported progress and next-step notes.
+
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode
 to keep search terms on the server or to search while GitHub is unavailable.
