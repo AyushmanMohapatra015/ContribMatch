@@ -741,6 +741,396 @@ class APITests(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()['results'], [])
 
+    def test_live_check_shared_budget_clamps_slow_stages_and_stops_after_exhaustion(self):
+        base = '/repos/owner/repo/issues/1'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        requests = []
+        mode = 'hang_issue'
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                if mode == 'hang_issue':
+                    await asyncio.Event().wait()
+                await asyncio.sleep(0.08)
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'assignees': [], 'title': 'Add tests'})
+            if request.url.path == base + '/dependencies/blocked_by':
+                await asyncio.sleep(0.25)
+                return httpx.Response(200, json=[])
+            raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+            with patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.05):
+                for endpoint in endpoints:
+                    requests.clear()
+                    response = self.client.get(endpoint)
+                    self.assertEqual(response.status_code, 504, response.text)
+                    self.assertEqual(requests, [base])
+
+            with patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0):
+                for endpoint in endpoints:
+                    requests.clear()
+                    response = self.client.get(endpoint)
+                    self.assertEqual(response.status_code, 504, response.text)
+                    self.assertEqual(requests, [])
+
+            mode = 'slow_stages'
+            with (patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.20),
+                  patch('contribmatch.api.search.LIVE_ISSUE_TIMEOUT', 0.50),
+                  patch('contribmatch.api.search.LIVE_BLOCKERS_TIMEOUT', 0.50),
+                  patch('contribmatch.api.search.LIVE_TIMELINE_TIMEOUT', 0.50),
+                  patch('contribmatch.api.search.LIVE_REPOSITORY_TIMEOUT', 0.50),
+                  patch('contribmatch.api.search.LIVE_GUIDE_TIMEOUT', 0.50),
+                  patch('contribmatch.api.search.LIVE_CONTEXT_TIMEOUT', 0.50)):
+                for endpoint in endpoints:
+                    requests.clear()
+                    response = self.client.get(endpoint)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    data = response.json()
+                    self.assertEqual(data['brief']['blocking_dependencies'],
+                                     {'coverage': 'unavailable', 'open_issue_urls': []})
+                    self.assertEqual(data['activity']['timeline_coverage'], 'unavailable')
+                    self.assertEqual(data['brief']['availability'], 'confirm_first')
+                    self.assertIsNone(data['brief']['starting_point'])
+                    self.assertEqual(requests, [base, base + '/dependencies/blocked_by'])
+
+    def test_live_check_preserves_blocker_when_later_stage_exhausts_budget(self):
+        base = '/repos/owner/repo/issues/1'
+        blocker = 'https://github.com/other/repo/issues/8'
+        requests = []
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                 'html_url': 'https://github.com/owner/repo/issues/1', 'assignees': []})
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[{'state': 'open', 'html_url': blocker}])
+            if request.url.path == base + '/timeline':
+                await asyncio.Event().wait()
+            raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with (patch('contribmatch.api.search.GitHubClient', side_effect=client),
+              patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.08),
+              patch('contribmatch.api.search.LIVE_TIMELINE_TIMEOUT', 0.50),
+              patch('contribmatch.api.search.LIVE_GUIDE_TIMEOUT', 0.50)):
+            response = self.client.get('/api/v1/search/1/start')
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertIsNone(data['guide'])
+        self.assertEqual(data['activity']['timeline_coverage'], 'unavailable')
+        self.assertEqual(data['brief']['availability'], 'blocked_by_open_issue')
+        self.assertEqual(data['brief']['blocking_dependencies'], {'coverage': 'complete', 'open_issue_urls': [blocker]})
+        self.assertIn(blocker, data['brief']['first_step']['sources'])
+        self.assertEqual(requests, [base, base + '/dependencies/blocked_by', base + '/timeline'])
+
+    def test_live_check_preserves_partial_timeline_pr_when_final_page_exhausts_budget(self):
+        base = '/repos/owner/repo/issues/1'
+        pull = 'https://github.com/owner/repo/pull/12'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        requests = []
+        pages = []
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                 'html_url': 'https://github.com/owner/repo/issues/1', 'assignees': []})
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/timeline':
+                page = request.url.params.get('page', '1')
+                pages.append(page)
+                if page == '1':
+                    path = f'https://api.github.com{base}/timeline?per_page=50'
+                    return httpx.Response(
+                        200,
+                        json=[{'event': 'cross-referenced', 'source': {'issue': {
+                            'state': 'open', 'pull_request': {}, 'html_url': pull}}}],
+                        headers={'Link': f'<{path}&page=2>; rel="next", <{path}&page=4>; rel="last"'},
+                    )
+                await asyncio.Event().wait()
+            raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with (patch('contribmatch.api.search.GitHubClient', side_effect=client),
+              patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.08),
+              patch('contribmatch.api.search.LIVE_TIMELINE_TIMEOUT', 0.50)):
+            for endpoint in endpoints:
+                requests.clear()
+                pages.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(pages, ['1', '4'])
+                self.assertEqual(data['activity']['timeline_coverage'], 'partial')
+                self.assertEqual(data['activity']['referencing_open_pull_requests'], [pull])
+                self.assertEqual(data['brief']['availability'], 'check_existing_work')
+                self.assertIn(pull, data['brief']['first_step']['sources'])
+                self.assertEqual(requests, [base, base + '/dependencies/blocked_by',
+                                            base + '/timeline', base + '/timeline'])
+
+    def test_live_check_defers_edits_when_budget_expires_during_required_checks(self):
+        base = '/repos/owner/repo/issues/1'
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        requests = []
+        hang_at = 'timeline'
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'assignees': [], 'title': 'Add tests'})
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/timeline':
+                if hang_at == 'timeline':
+                    await asyncio.Event().wait()
+                return httpx.Response(200, json=[])
+            if request.url.path == '/repos/owner/repo':
+                await asyncio.Event().wait()
+            raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with (patch('contribmatch.api.search.GitHubClient', side_effect=client),
+              patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.08),
+              patch('contribmatch.api.search.LIVE_TIMELINE_TIMEOUT', 0.50),
+              patch('contribmatch.api.search.LIVE_REPOSITORY_TIMEOUT', 0.50)):
+            for endpoint in endpoints:
+                hang_at = 'timeline'
+                requests.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                brief = response.json()['brief']
+                self.assertEqual(brief['availability'], 'confirm_first')
+                self.assertIsNone(brief['starting_point'])
+                self.assertEqual(requests, [base, base + '/dependencies/blocked_by', base + '/timeline'])
+
+                hang_at = 'repository'
+                requests.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                brief = response.json()['brief']
+                self.assertEqual(brief['availability'], 'repository_unverified')
+                self.assertIsNone(brief['starting_point'])
+                self.assertIn('before editing', brief['first_step']['instruction'])
+                self.assertEqual(requests, [base, base + '/dependencies/blocked_by',
+                                            base + '/timeline', '/repos/owner/repo'])
+
+    def test_live_check_preserves_verified_readiness_when_optional_stage_exhausts_budget(self):
+        base = '/repos/owner/repo/issues/1'
+        guide_url = 'https://github.com/owner/repo/blob/main/CONTRIBUTING.md'
+        metadata = {'private': False, 'full_name': 'owner/repo', 'default_branch': 'main',
+                    'archived': False, 'disabled': False}
+        endpoints = ('/api/v1/search/1/start',
+                     '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20')
+        requests = []
+        hang_at = 'guide'
+
+        async def respond(request):
+            requests.append(request.url.path)
+            if request.url.path == base:
+                return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                 'html_url': 'https://github.com/owner/repo/issues/1',
+                                                 'assignees': [], 'title': 'Add tests'})
+            if request.url.path == base + '/dependencies/blocked_by':
+                return httpx.Response(200, json=[])
+            if request.url.path == base + '/timeline':
+                return httpx.Response(200, json=[])
+            if request.url.path == '/repos/owner/repo':
+                if hang_at == 'context' and requests.count('/repos/owner/repo') > 1:
+                    await asyncio.Event().wait()
+                return httpx.Response(200, json=metadata)
+            if request.url.path == '/repos/owner/repo/community/profile':
+                if hang_at == 'guide':
+                    await asyncio.Event().wait()
+                return httpx.Response(200, json={'files': {'contributing': {'html_url': guide_url}}})
+            raise AssertionError(f'Unexpected request after budget exhaustion: {request.url.path}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with (patch('contribmatch.api.search.GitHubClient', side_effect=client),
+              patch('contribmatch.api.search.LIVE_CHECK_TIMEOUT', 0.08),
+              patch('contribmatch.api.search.LIVE_GUIDE_TIMEOUT', 0.50),
+              patch('contribmatch.api.search.LIVE_CONTEXT_TIMEOUT', 0.50)):
+            for endpoint in endpoints:
+                hang_at = 'guide'
+                requests.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertIsNone(data['guide'])
+                self.assertEqual(data['brief']['availability'], 'no_conflict_observed')
+                self.assertEqual(data['brief']['workflow'], 'testing')
+                self.assertIsNone(data['brief']['setup_reference'])
+                self.assertIsNone(data['brief']['starting_point'])
+                self.assertEqual(data['brief']['first_step']['sources'], ['https://github.com/owner/repo/issues/1'])
+                self.assertNotIn('/repos/owner/repo/contents/', requests)
+
+                hang_at = 'context'
+                requests.clear()
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(data['guide'], guide_url)
+                self.assertEqual(data['brief']['availability'], 'no_conflict_observed')
+                self.assertEqual(data['brief']['setup_reference'], {'kind': 'contributing_guide', 'url': guide_url})
+                self.assertIsNone(data['brief']['starting_point'])
+                self.assertEqual(data['brief']['first_step']['sources'],
+                                 ['https://github.com/owner/repo/issues/1', guide_url])
+                self.assertNotIn('/repos/owner/repo/contents/', requests)
+
+    def test_live_check_propagates_caller_cancellation_and_closes_client(self):
+        from contribmatch.api.search import check_issue
+
+        base = '/repos/owner/repo/issues/1'
+
+        async def run(hang_stage):
+            entered = asyncio.Event()
+            requests = []
+            closed = False
+
+            async def respond(request):
+                requests.append(request.url.path)
+                if request.url.path == base:
+                    if hang_stage == 'issue':
+                        entered.set()
+                        await asyncio.Event().wait()
+                    return httpx.Response(200, json={'id': 20, 'number': 1, 'state': 'open', 'locked': False,
+                                                     'html_url': 'https://github.com/owner/repo/issues/1',
+                                                     'assignees': []})
+                if request.url.path == base + '/dependencies/blocked_by':
+                    return httpx.Response(200, json=[])
+                if request.url.path == base + '/timeline':
+                    entered.set()
+                    await asyncio.Event().wait()
+                raise AssertionError(f'Unexpected request after cancellation: {request.url.path}')
+
+            class TrackingClient(GitHubClient):
+                async def aclose(self):
+                    nonlocal closed
+                    closed = True
+                    await super().aclose()
+
+            def client(**options):
+                return TrackingClient(transport=httpx.MockTransport(respond), **options)
+
+            with patch('contribmatch.api.search.GitHubClient', side_effect=client):
+                task = asyncio.create_task(check_issue('owner/repo', 1, 20))
+                await asyncio.wait_for(entered.wait(), timeout=2)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                self.assertTrue(closed)
+                self.assertEqual(len(asyncio.all_tasks()), 1)
+                return requests
+
+        self.assertEqual(asyncio.run(run('issue')), [base])
+        self.assertEqual(asyncio.run(run('timeline')), [base, base + '/dependencies/blocked_by', base + '/timeline'])
+
+    def test_global_recommendations_candidate_cache_saturation_and_optional_fallback(self):
+        from contribmatch.services.github_cache import GitHubReadCache
+
+        self.enterContext(patch('contribmatch.services.repository_health.observe', return_value=None))
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest, Rust'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(id=5, title='Add pytest coverage', html_url='https://github.com/team/py/issues/5',
+                   state='open', assignees=[], labels=[{'name': 'good first issue'}])
+        ts_hit = dict(id=6, title='Add pytest TypeScript helper', html_url='https://github.com/team/ts/issues/6',
+                      state='open', assignees=[], labels=[{'name': 'good first issue'}])
+        queries = []
+        started = Event()
+        loop_holder = []
+        release_holder = []
+
+        async def respond(request):
+            query = request.url.params['q']
+            queries.append(query)
+            if 'language:"TypeScript"' in query:
+                if not release_holder:
+                    loop_holder.append(asyncio.get_running_loop())
+                    release = asyncio.Event()
+                    release_holder.append(release)
+                    started.set()
+                    await release.wait()
+                return httpx.Response(200, json={'total_count': 1, 'items': [ts_hit]})
+            if 'language:"Python"' in query:
+                return httpx.Response(200, json={'total_count': 1, 'items': [hit]})
+            raise AssertionError(f'Unexpected GitHub search query: {query}')
+
+        def client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        cache = GitHubReadCache(ttl=90, capacity=1, max_concurrent_loads=1)
+        with (patch.object(self.client.app.state, 'candidate_cache', cache),
+              patch('contribmatch.api.search.GitHubClient', side_effect=client)):
+            warm = self.client.get(path, params={'language': 'Python'})
+            self.assertEqual(warm.status_code, 200, warm.text)
+            self.assertEqual([item['github_id'] for item in warm.json()['recommendations']], [5])
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                blocking = pool.submit(self.client.get, path, params={'language': 'TypeScript'})
+                try:
+                    self.assertTrue(started.wait(timeout=5))
+                    # Required primary fetch for an uncached key returns safe 503 + Retry-After: 1 without calling GitHub.
+                    saturated = self.client.get(path, params={'language': 'Rust'})
+                    self.assertEqual(saturated.status_code, 503, saturated.text)
+                    self.assertEqual(saturated.headers['Retry-After'], '1')
+                    self.assertIn('local search', saturated.json()['detail'])
+                    self.assertEqual(self.client.app.state.github_search_cooldown.remaining(), 0.0)
+                    self.assertFalse(any('language:"Rust"' in q for q in queries))
+
+                    # Cached primary hits at saturation while optional secondary Rust query degrades to incomplete=True.
+                    partial = self.client.get(path)
+                    self.assertEqual(partial.status_code, 200, partial.text)
+                    data = partial.json()
+                    self.assertTrue(data['incomplete'])
+                    self.assertEqual([item['github_id'] for item in data['recommendations']], [5])
+                    self.assertFalse(any('language:"Rust"' in q for q in queries))
+                finally:
+                    if loop_holder and release_holder:
+                        loop_holder[0].call_soon_threadsafe(release_holder[0].set)
+                self.assertEqual(blocking.result(timeout=5).status_code, 200)
+
+    def test_global_recommendations_closed_health_cache_keeps_recommendations_without_500(self):
+        from contribmatch.services.github_cache import GitHubReadCache
+
+        profile = self.client.post('/api/v1/profiles', json={'manual_skills': 'Python, pytest'}).json()
+        path = f"/api/v1/recommend/{profile['id']}/global"
+        hit = dict(github_id=7, repo='team/py', html_url='https://github.com/team/py/issues/7',
+                   title='Add pytest tests', labels=['good first issue'], snippet='',
+                   comments_count=0, assignee_count=0)
+        closed_cache = GitHubReadCache(ttl=900, capacity=1, max_concurrent_loads=1)
+        asyncio.run(closed_cache.close())
+        with (patch.object(self.client.app.state, 'repository_health_cache', closed_cache),
+              patch('contribmatch.api.recommend.public_candidates',
+                    return_value={'results': [hit], 'incomplete': False}),
+              patch('contribmatch.services.repository_health.observe') as observe_mock):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, response.text)
+            items = response.json()['recommendations']
+            self.assertEqual([item['github_id'] for item in items], [7])
+            self.assertIsNone(items[0].get('repository_health'))
+            observe_mock.assert_not_called()
+
+
 
 if __name__ == '__main__':
     unittest.main()
