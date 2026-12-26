@@ -37,8 +37,10 @@ session key and cookie, including ownership and reset behavior. Local demo
 instructions now explain how to retain that key.
 
 Independent relevance ratings and student first-step observations remain
-pending. Collect those before choosing a discovery or ranking change. Browser
-redesign and hosted verification remain deferred.
+pending; follow the [evaluation study protocol](../docs/evaluation-study-protocol.md)
+to collect them before choosing a discovery or ranking change. Browser
+redesign (see the [flagship demo blueprint](../docs/flagship-demo-blueprint.md))
+and hosted verification remain deferred.
 
 ## University demo checkpoint for January 17, 2027
 
