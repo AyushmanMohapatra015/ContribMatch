@@ -207,27 +207,35 @@ it retrieved and which issues it surfaced. Use a new directory for each run.
 ```
 
 The capture uses live anonymous GitHub search, the cached CPU embedding model,
-and a temporary SQLite database. `capture.json` keeps both query pages in GitHub
-order, the IDs unique to the Rust query, the primary-query GitHub top five, and
-the endpoint's full default ordering. The union includes issues that the
-endpoint filters out or never ranks within its candidate cap. Timing covers
-each query and the endpoint request. A partial response or heuristic-only
-ranking fails the capture.
+and a temporary SQLite database. New captures write `protocol_version: 2` and a
+deterministic SHA-256 `capture_id` computed over the canonical JSON encoding
+(sorted keys, fixed separators `(',', ':')`, UTF-8, `allow_nan=False`) of the
+complete bundle excluding `capture_id`, prefixed with a fixed domain/version
+string. `capture.json` keeps both query pages in GitHub order, the IDs unique
+to the Rust query, the primary-query GitHub top five, and the endpoint's full
+default ordering. The union includes issues that the endpoint filters out or
+never ranks within its candidate cap. Timing covers each query and the endpoint
+request. A partial response or heuristic-only ranking fails the capture.
 
 Give independent reviewers `review.txt` and a copy of the generated
-`review-answers.csv`. Each unique GitHub issue gets
-one shuffled question, with separate ratings for skill fit and whether the
-reviewer can name a feasible first step from the evidence. Keep each
-reviewer's answers and evidence notes by question number. After collecting
-their answers, use `review_order` in the capture to join the ratings to issue
-IDs. Record uncertainty, changed issue state, and disagreements separately.
+`review-answers.csv`. Both files carry the packet's `capture_id`: `review.txt`
+shows `Capture ID: <capture_id>` in its blind header (without exposing ranks,
+scores, group memberships, or query language attribution), and
+`review-answers.csv` pre-populates `capture_id` on every row, including
+unanswered rows. Each unique GitHub issue gets one shuffled question, with
+separate ratings for skill fit and whether the reviewer can name a feasible
+first step from the evidence. Keep each reviewer's answers and evidence notes
+by question number. After collecting their answers, use `review_order` in the
+capture to join the ratings to issue IDs. Record uncertainty, changed issue
+state, and disagreements separately.
 
 Use one CSV per reviewer, with the same pseudonymous reviewer ID on every
-answered row. Enter both ratings for each answered question. For a yes or no
-first-step rating, fill in `action_or_blocker` with the action or visible blocker.
-Leave both ratings blank for unanswered questions. Use `?` for uncertainty.
-Preserve the question numbers and use the capture that generated the packet.
-Rater identity and independence are self-reported.
+answered row. Keep the `capture_id` column unchanged on every row (including
+rows left blank). Enter both ratings for each answered question. For a yes or
+no first-step rating, fill in `action_or_blocker` with the action or visible
+blocker. Leave both ratings blank for unanswered questions. Use `?` for
+uncertainty. Preserve the question numbers and use the capture that generated
+the packet. Rater identity and independence remain self-reported.
 
 After reviewers return their CSVs, run the report with their actual filenames.
 
@@ -236,11 +244,10 @@ $reviewFolder = 'data/evaluation-v1/global-live-mixed-20261226T073818'
 .\.venv\Scripts\python.exe -m contribmatch.eval.report_global_live "$reviewFolder/capture.json" "$reviewFolder/reviewer-01.csv" "$reviewFolder/reviewer-02.csv"
 ```
 
-The report shows counts per reviewer and keeps individual answers visible.
-Partial sheets are accepted with explicit missing counts. Uncertain ratings
-have their own counts. Inspect evidence and reviewer disagreements before
-choosing a product change. Existing frozen bundles remain usable with the
-previously prepared answer sheet.
+The report shows counts per reviewer, `protocol_version`, `capture_id`, and
+`binding_status`, and keeps individual answers visible. Partial sheets are
+accepted with explicit missing counts. Uncertain ratings have their own counts.
+Inspect evidence and reviewer disagreements before choosing a product change.
 
 The report also includes completeness across the full captured pool and one
 comparison per pair of reviewers. Each comparison gives the number of jointly
@@ -250,10 +257,32 @@ An all-complete result can still contain uncertain ratings and disagreements.
 Every captured question retains its individual answers and evidence notes,
 including issues outside both top-five lists and the Rust-only group.
 
-Capture validation rejects duplicate issue IDs and ranked or baseline issues
-missing from the question mapping. CSV validation rejects repeated question
-numbers and extra unquoted cells. Reviewer identity and packet matching still
-depend on the organizer supplying the correct sheets for this capture.
+For protocol v2 captures, reporting recomputes and verifies `capture_id` from
+the canonical capture contents (never trusting the stored ID alone) and
+requires a present, valid, matching `capture_id` on every CSV row before
+skipping blank ratings. Capture validation rejects tampered captures, invalid
+or missing digests, unknown protocol versions, duplicate issue IDs, and ranked
+or baseline issues missing from the question mapping. CSV validation rejects
+missing, invalid, mixed, or mismatched `capture_id` values (including on blank
+rows), duplicate header columns, repeated question numbers, and extra unquoted
+cells. `capture_id` provides accidental-mixup detection rather than
+cryptographic authentication: anyone editing `capture.json` can recompute the
+digest.
+
+Existing protocol v1 captures are preserved without rewriting. Default
+reporting rejects v1 captures with migration guidance. To summarize an existing
+unbound v1 capture, pass `--allow-legacy-unbound` (or
+`allow_legacy_unbound=True` in Python):
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.report_global_live --allow-legacy-unbound "$reviewFolder/capture.json" "$reviewFolder/reviewer-01.csv"
+```
+
+Explicit legacy v1 reports set `binding_status` to `legacy_unbound` and
+`capture_id` to `null`. Capture identity cannot be recovered from old unbound
+v1 sheets, so packet matching for legacy v1 artifacts still relies on the
+organizer. `--allow-legacy-unbound` never bypasses protocol v2 integrity
+failures or unknown protocol versions.
 
 - Count clear-fit issues retrieved only by the Rust query and show their
   ContribMatch positions, including issues absent from the ranked output.

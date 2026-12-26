@@ -2,24 +2,77 @@
 
 import argparse
 import csv
+import hashlib
 import json
+import re
 from itertools import combinations
 from pathlib import Path
 
 
-def read_answers(path, review_order):
-    columns = {'reviewer_id', 'question', 'relevance', 'feasible_first_step', 'action_or_blocker'}
+CAPTURE_ID_PREFIX = 'contribmatch:global_live_mixed_language:v2\n'
+CAPTURE_ID_PATTERN = re.compile(r'^[0-9a-f]{64}$')
+REQUIRED_ANSWER_COLUMNS = (
+    'reviewer_id',
+    'question',
+    'relevance',
+    'feasible_first_step',
+    'action_or_blocker',
+)
+ANSWER_COLUMNS = ('capture_id', *REQUIRED_ANSWER_COLUMNS, 'evidence_or_state_change')
+
+
+def is_valid_capture_id(value):
+    return isinstance(value, str) and bool(CAPTURE_ID_PATTERN.fullmatch(value))
+
+
+def compute_capture_id(bundle):
+    if not isinstance(bundle, dict):
+        raise ValueError('Capture bundle must be a JSON object.')
+    payload = {key: value for key, value in bundle.items() if key != 'capture_id'}
+    try:
+        canonical = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(',', ':'),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError):
+        raise ValueError('Capture bundle cannot be canonically serialized for capture_id.') from None
+    return hashlib.sha256((CAPTURE_ID_PREFIX + canonical).encode('utf-8')).hexdigest()
+
+
+def read_answers(path, review_order, *, expected_capture_id=None):
+    if expected_capture_id is not None and not is_valid_capture_id(expected_capture_id):
+        raise ValueError('Expected capture_id must be a 64-character lowercase hex SHA-256 digest.')
+    required = set(REQUIRED_ANSWER_COLUMNS)
+    if expected_capture_id is not None:
+        required.add('capture_id')
     answers = {}
     reviewers = set()
     seen = set()
     with path.open(newline='', encoding='utf-8-sig') as handle:
         reader = csv.DictReader(handle)
-        if not columns <= set(reader.fieldnames or []):
-            raise ValueError(f'{path.name} is missing required answer columns.')
+        fieldnames = reader.fieldnames or []
+        if not required <= set(fieldnames):
+            missing = sorted(required - set(fieldnames))
+            raise ValueError(f"{path.name} is missing required answer columns: {', '.join(missing)}.")
+        duplicates = sorted({name for name in fieldnames if name is not None and fieldnames.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"{path.name} has duplicate header columns: {', '.join(duplicates)}.")
         for row in reader:
+            if None in row:
+                raise ValueError(f'{path.name}, line {reader.line_num} has an invalid answer.')
+            if expected_capture_id is not None:
+                raw_capture_id = row.get('capture_id')
+                if raw_capture_id is None or not raw_capture_id.strip():
+                    raise ValueError(f'{path.name}, line {reader.line_num} is missing capture_id.')
+                row_capture_id = raw_capture_id.strip()
+                if not is_valid_capture_id(row_capture_id):
+                    raise ValueError(f'{path.name}, line {reader.line_num} has an invalid capture_id.')
+                if row_capture_id != expected_capture_id:
+                    raise ValueError(f'{path.name}, line {reader.line_num} has a mismatched capture_id.')
             try:
-                if None in row:
-                    raise ValueError
                 question = int(row['question'])
                 if not 1 <= question <= len(review_order) or question in seen:
                     raise ValueError
@@ -64,9 +117,38 @@ def summarize(ids, answers):
     }
 
 
-def report(capture, sheets):
-    if capture.get('kind') != 'global_live_mixed_language' or capture.get('protocol_version') != 1:
-        raise ValueError('Expected a version 1 mixed-language live capture.')
+def report(capture, sheets, *, allow_legacy_unbound=False):
+    if not isinstance(capture, dict) or capture.get('kind') != 'global_live_mixed_language':
+        raise ValueError('Expected a global_live_mixed_language capture.')
+    version = capture.get('protocol_version')
+    if type(version) is not int:
+        raise ValueError(
+            f'Unsupported capture protocol_version: {version!r}. '
+            'Expected 2 (or 1 with allow_legacy_unbound=True).'
+        )
+    if version == 2:
+        stored_id = capture.get('capture_id')
+        if not is_valid_capture_id(stored_id):
+            raise ValueError('Version 2 capture is missing a valid capture_id.')
+        computed_id = compute_capture_id(capture)
+        if stored_id != computed_id:
+            raise ValueError('Capture capture_id does not match the canonical capture contents.')
+        expected_capture_id = computed_id
+        binding_status = 'verified_capture_id'
+    elif version == 1:
+        if not allow_legacy_unbound:
+            raise ValueError(
+                'Version 1 captures do not bind reviewer CSVs to a capture_id. '
+                'Re-run with --allow-legacy-unbound (or allow_legacy_unbound=True) only for legacy '
+                'unbound v1 artifacts, or generate a new protocol v2 capture.'
+            )
+        expected_capture_id = None
+        binding_status = 'legacy_unbound'
+    else:
+        raise ValueError(
+            f'Unsupported capture protocol_version: {version!r}. '
+            'Expected 2 (or 1 with allow_legacy_unbound=True).'
+        )
     review_order = capture['review_order']
     ranked_ids = [item['github_id'] for item in capture['endpoint']['recommendations']]
     groups_to_validate = {
@@ -92,7 +174,7 @@ def report(capture, sheets):
     }
     reviewers = {}
     for path in sheets:
-        reviewer, answers = read_answers(path, review_order)
+        reviewer, answers = read_answers(path, review_order, expected_capture_id=expected_capture_id)
         if reviewer in reviewers:
             raise ValueError(f'Duplicate reviewer ID in {path.name}.')
         reviewers[reviewer] = answers
@@ -115,6 +197,9 @@ def report(capture, sheets):
             'disagreements': disagreements,
         })
     return {
+        'protocol_version': version,
+        'capture_id': expected_capture_id,
+        'binding_status': binding_status,
         'captured_at': capture['captured_at'],
         'reviewer_count': len(reviewers),
         'all_reviewers_complete': all(len(answers) == len(review_order) for answers in reviewers.values()),
@@ -136,10 +221,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('capture', type=Path, help='Private capture.json for this review packet')
     parser.add_argument('sheets', type=Path, nargs='+', help='Completed CSV copy from each independent reviewer')
+    parser.add_argument(
+        '--allow-legacy-unbound',
+        action='store_true',
+        help='Explicitly allow legacy protocol_version=1 captures without capture_id binding',
+    )
     args = parser.parse_args()
     try:
-        result = report(json.loads(args.capture.read_text(encoding='utf-8')), args.sheets)
-    except (KeyError, OSError, ValueError) as exc:
+        capture_data = json.loads(args.capture.read_text(encoding='utf-8'))
+        result = report(capture_data, args.sheets, allow_legacy_unbound=args.allow_legacy_unbound)
+    except (KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
 

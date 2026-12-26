@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from contribmatch.api import recommend
 from contribmatch.config import Settings
+from contribmatch.eval.report_global_live import ANSWER_COLUMNS, compute_capture_id, is_valid_capture_id
 from contribmatch.main import create_app
 from contribmatch.services.embeddings import EmbeddingService
 
@@ -67,25 +68,29 @@ def capture(encoder, *, search=recommend.public_candidates, seed=42):
     random.Random(seed).shuffle(review_order)
     primary_ids = {item['github_id'] for item in primary['results']}
     secondary_ids = {item['github_id'] for item in secondary['results']}
-    return dict(kind='global_live_mixed_language', protocol_version=1, captured_at=captured_at.isoformat(),
-                profile=PROFILE, model=encoder.model_name, elapsed_seconds=elapsed, queries=queries,
-                github_primary_top_five=baseline_ids, secondary_only_ids=sorted(secondary_ids - primary_ids),
-                endpoint=result, review_seed=seed, review_order=review_order)
+    bundle = dict(kind='global_live_mixed_language', protocol_version=2, captured_at=captured_at.isoformat(),
+                  profile=PROFILE, model=encoder.model_name, elapsed_seconds=elapsed, queries=queries,
+                  github_primary_top_five=baseline_ids, secondary_only_ids=sorted(secondary_ids - primary_ids),
+                  endpoint=result, review_seed=seed, review_order=review_order)
+    bundle['capture_id'] = compute_capture_id(bundle)
+    return bundle
 
 
 def review_packet(bundle):
     by_id = {item['github_id']: item for query in reversed(bundle['queries']) for item in query['results']}
-    sections = [
-        'Blind issue review',
+    sections = ['Blind issue review']
+    if bundle.get('capture_id'):
+        sections.append(f"Capture ID: {bundle['capture_id']}")
+    sections.extend([
         f"Profile: beginner developer. Stated skills: {bundle['profile']['manual_skills']}.",
         'Work independently. For each numbered issue, record:',
         '  Relevance: 0 = unrelated, 1 = partial fit, 2 = clear fit, ? = insufficient evidence.',
         '  Feasible first step: yes, no, or ?. If yes, name one concrete action and its evidence.',
         '  If no, record the visible blocker. Use ? when evidence is insufficient.',
         'Consult the linked issue or repository docs when needed. Note any changes since capture.',
-        'Use a pseudonymous reviewer ID and return your answers by question number.',
+        'Use a pseudonymous reviewer ID, keep the capture_id column unchanged, and return your answers by question number.',
         '',
-    ]
+    ])
     for number, issue_id in enumerate(bundle['review_order'], start=1):
         item = by_id[issue_id]
         sections.extend([
@@ -109,16 +114,19 @@ def main():
         bundle = capture(EmbeddingService())
     except ValueError as exc:
         parser.error(str(exc))
+    capture_id = bundle.get('capture_id')
+    if not is_valid_capture_id(capture_id):
+        parser.error('Captured bundle is missing a valid capture_id.')
     args.output.mkdir()
     (args.output / 'capture.json').write_text(json.dumps(bundle, indent=2) + '\n', encoding='utf-8')
     (args.output / 'review.txt').write_text(review_packet(bundle), encoding='utf-8')
     with (args.output / 'review-answers.csv').open('x', newline='', encoding='utf-8') as handle:
-        writer = csv.DictWriter(handle, fieldnames=[
-            'reviewer_id', 'question', 'relevance', 'feasible_first_step',
-            'action_or_blocker', 'evidence_or_state_change',
-        ])
+        writer = csv.DictWriter(handle, fieldnames=list(ANSWER_COLUMNS))
         writer.writeheader()
-        writer.writerows({'question': number} for number in range(1, len(bundle['review_order']) + 1))
+        writer.writerows(
+            {'capture_id': capture_id, 'question': number}
+            for number in range(1, len(bundle['review_order']) + 1)
+        )
     print(f"Captured {len(bundle['review_order'])} unique issues, including "
           f"{len(bundle['secondary_only_ids'])} from the Rust query alone. Ratings pending.")
 
