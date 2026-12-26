@@ -162,6 +162,8 @@ class APITests(unittest.TestCase):
         paths = []
         timeline_ok = True
         context_ok = True
+        metadata = {'private': False, 'full_name': 'owner/repo', 'default_branch': 'develop',
+                    'archived': False, 'disabled': False}
 
         def respond(request):
             paths.append(request.url.path)
@@ -172,8 +174,7 @@ class APITests(unittest.TestCase):
             if request.url.path == base + '/issues/1/dependencies/blocked_by':
                 return httpx.Response(200, json=[])
             if request.url.path == base and context_ok:
-                return httpx.Response(200, json={'private': False, 'full_name': 'owner/repo',
-                                                 'default_branch': 'develop'})
+                return httpx.Response(200, json=metadata)
             if request.url.path == base + '/contents/' and context_ok:
                 self.assertEqual(request.url.params['ref'], 'develop')
                 return httpx.Response(200, json=[
@@ -193,6 +194,26 @@ class APITests(unittest.TestCase):
             self.assertIn(path, indexed['first_step']['sources'])
 
             global_url = '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'
+            for flag, expected in (('archived', 'repository_archived'), ('disabled', 'repository_disabled')):
+                metadata[flag] = True
+                for url in ('/api/v1/search/1/start', global_url):
+                    paths.clear()
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    brief = response.json()['brief']
+                    self.assertEqual(brief['availability'], expected)
+                    self.assertIsNone(brief['starting_point'])
+                    self.assertIn('https://github.com/owner/repo', brief['first_step']['sources'])
+                    self.assertNotIn(base + '/contents/', paths)
+                metadata[flag] = False
+            with patch.object(GitHubClient, 'get_repository', side_effect=TimeoutError):
+                paths.clear()
+                response = self.client.get(global_url)
+                self.assertEqual(response.status_code, 200, response.text)
+                brief = response.json()['brief']
+                self.assertEqual(brief['availability'], 'repository_unverified')
+                self.assertIsNone(brief['starting_point'])
+                self.assertNotIn(base + '/contents/', paths)
             issue['locked'] = True
             for url in ('/api/v1/search/1/start', global_url):
                 paths.clear()
@@ -214,7 +235,8 @@ class APITests(unittest.TestCase):
             self.assertEqual(missing['workflow'], 'documentation')
             self.assertIsNone(missing['starting_point'])
             self.assertIsNone(missing['setup_reference'])
-            self.assertIn('affected page', missing['first_step']['instruction'])
+            self.assertEqual(missing['availability'], 'repository_unverified')
+            self.assertIn('before editing', missing['first_step']['instruction'])
 
             timeline_ok = False
             paths.clear()

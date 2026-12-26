@@ -11,6 +11,20 @@ WORKFLOWS = {
 DIRECTORIES = {'documentation': ('docs', 'documentation'), 'testing': ('tests', 'test', 'spec')}
 
 
+def repository_availability(metadata, repo):
+    if (not isinstance(metadata, dict) or metadata.get('private') is not False
+            or not isinstance(metadata.get('full_name'), str)
+            or metadata['full_name'].casefold() != repo.casefold()):
+        return 'repository_unverified'
+    if metadata.get('disabled') is True:
+        return 'repository_disabled'
+    if metadata.get('archived') is True:
+        return 'repository_archived'
+    if metadata.get('disabled') is not False or metadata.get('archived') is not False:
+        return 'repository_unverified'
+    return 'no_conflict_observed'
+
+
 def identify_workflow(issue):
     title = issue.get('title')
     if isinstance(title, str):
@@ -65,6 +79,15 @@ def build_brief(repo, number, workflow, status, activity, dependencies, guide, r
         instruction = 'Choose an open issue.'
     elif status == 'discussion_locked':
         instruction = 'The issue conversation is locked on GitHub. Choose an issue where you can discuss the change.'
+    elif status == 'repository_archived':
+        instruction = 'The repository is archived on GitHub. Choose a repository accepting contributions.'
+        sources.append(f'https://github.com/{repo}')
+    elif status == 'repository_disabled':
+        instruction = 'The repository is disabled on GitHub. Choose another repository.'
+        sources.append(f'https://github.com/{repo}')
+    elif status == 'repository_unverified':
+        instruction = 'Check whether the repository is active and accepting contributions before editing.'
+        sources.append(f'https://github.com/{repo}')
     elif status == 'blocked_by_open_issue':
         instruction = 'Review the linked blockers. Ask whether you can help with a blocker or choose another issue.'
         sources += dependencies['open_issue_urls'][:3]

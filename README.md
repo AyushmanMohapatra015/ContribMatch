@@ -61,7 +61,12 @@ target, any `language` filter must match. This option is available through the A
 
 The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
 `GET /api/v1/search/global/start`) include a sourced `brief`. If an open issue's
-conversation is locked, the brief suggests choosing another issue. Testing and
+conversation is locked, the brief suggests choosing another issue. Before
+suggesting edits, the check verifies that the repository is public, active,
+and enabled. Archived or disabled repositories prompt the
+contributor to choose another repository. An unavailable repository check
+prompts confirmation before editing. Repository checks run once assignment,
+activity, and dependency checks pass. Testing and
 documentation issues can receive a suggested first step, a setup reference,
 and a verified root directory when available. The check also looks for open
 [GitHub issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies?apiVersion=2022-11-28#list-dependencies-an-issue-is-blocked-by)

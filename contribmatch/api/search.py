@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from contribmatch.database import connect
-from contribmatch.services.contribution_brief import availability, build_brief, identify_workflow
+from contribmatch.services.contribution_brief import availability, build_brief, identify_workflow, repository_availability
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
 from contribmatch.services.issue_activity import blocking_dependencies, issue_activity
 from starlette.concurrency import run_in_threadpool
@@ -19,6 +19,7 @@ from contribmatch.services.filters import IssueFilters, discovery_filters, fresh
 router = APIRouter()
 LIVE_ISSUE_TIMEOUT = 4
 LIVE_GUIDE_TIMEOUT = 1
+LIVE_REPOSITORY_TIMEOUT = 1
 
 
 @router.get('/workshops')
@@ -152,6 +153,12 @@ async def check_issue(repo, number, github_id):
         dependencies = blocking_dependencies(dependencies, dependency_page_complete, issue_open=issue['state'] == 'open')
         workflow = identify_workflow(issue)
         status = availability(issue, activity, dependencies)
+        if status == 'no_conflict_observed':
+            try:
+                metadata = await asyncio.wait_for(client.get_repository(repo), timeout=LIVE_REPOSITORY_TIMEOUT)
+            except (GitHubError, TimeoutError):
+                metadata = None
+            status = repository_availability(metadata, repo)
         try:
             guide = await asyncio.wait_for(client.contribution_guide_url(repo), timeout=LIVE_GUIDE_TIMEOUT)
         except (GitHubError, TimeoutError):
