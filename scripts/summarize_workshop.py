@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import math
+import re
 from pathlib import Path
 from statistics import median
 
@@ -11,6 +12,29 @@ TOOLS = ('contribmatch', 'github')
 OUTCOMES = ('selected', 'timeout', 'no_choice')
 ATTEMPTS = ('yes', 'no', 'unknown')
 COLUMNS = ('participant', 'tool', 'order', 'outcome', 'seconds', 'issue_url', 'first_action', 'blocker', 'attempted')
+ISSUE_LINK = re.compile(
+    r'https://github\.com/([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)/'
+    r'([a-z0-9_.-]{1,100})/issues/([1-9][0-9]{0,18})/?(?:[?#]\S*)?',
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def issue_identity(value):
+    match = ISSUE_LINK.fullmatch(value)
+    if match is None or match[2] in ('.', '..'):
+        raise ValueError('use an HTTPS github.com issue URL, not a pull request or other link.')
+    return tuple(part.casefold() for part in match.groups())
+
+
+def outcome_summary(records):
+    selections = [record for record in records if record['outcome'] == 'selected']
+    return {
+        'recorded_rounds': len(records),
+        'outcomes': {outcome: sum(record['outcome'] == outcome for record in records) for outcome in OUTCOMES},
+        'selection_rate': len(selections) / len(records) if records else None,
+        'median_seconds_among_selections': median(record['seconds'] for record in selections) if selections else None,
+        'rounds_with_recorded_blocker': sum(record['has_blocker'] for record in records),
+    }
 
 
 def read_rounds(source):
@@ -32,6 +56,7 @@ def read_rounds(source):
             if tool in attempts or any(record['order'] == order for record in attempts.values()):
                 raise ValueError(f'{prefix}: each participant needs distinct tools and round numbers.')
             seconds = None
+            identity = None
             if outcome == 'selected':
                 try:
                     seconds = float(row['seconds'])
@@ -41,9 +66,16 @@ def read_rounds(source):
                     raise ValueError(f'{prefix}: a selected issue needs a positive time, URL, and first action.')
                 if attempted not in ATTEMPTS:
                     raise ValueError(f'{prefix}: set attempted to yes, no, or unknown.')
+                try:
+                    identity = issue_identity(row['issue_url'])
+                except ValueError as exc:
+                    raise ValueError(f'{prefix}: {exc}') from None
+                if any(record['issue_identity'] == identity for record in attempts.values()):
+                    raise ValueError(f'{prefix}: choose a different issue in each tool round; the same issue was recorded twice.')
             elif row['seconds'] or row['issue_url'] or row['first_action'] or attempted:
                 raise ValueError(f'{prefix}: leave selection and follow-up fields blank for an unsuccessful round.')
-            attempts[tool] = dict(order=order, outcome=outcome, seconds=seconds, attempted=attempted)
+            attempts[tool] = dict(order=order, outcome=outcome, seconds=seconds, attempted=attempted,
+                                  issue_identity=identity, has_blocker=bool(row['blocker']))
     if not participants:
         raise ValueError('No workshop rounds were recorded.')
     return participants
@@ -55,10 +87,11 @@ def summarize(participants):
         records = [rounds[tool] for rounds in participants.values() if tool in rounds]
         selections = [record for record in records if record['outcome'] == 'selected']
         results[tool] = {
+            **outcome_summary(records),
             'first_rounds': sum(record['order'] == '1' for record in records),
             'missing_rounds': len(participants) - len(records),
-            'outcomes': {outcome: sum(record['outcome'] == outcome for record in records) for outcome in OUTCOMES},
-            'median_seconds_among_selections': median(record['seconds'] for record in selections) if selections else None,
+            'by_order': {order: outcome_summary([record for record in records if record['order'] == order])
+                         for order in ('1', '2')},
             'follow_up_among_selections': {value: sum(record['attempted'] == value for record in selections)
                                            for value in ATTEMPTS},
         }
@@ -66,10 +99,17 @@ def summarize(participants):
     paired = [rounds for rounds in participants.values() if len(rounds) == 2]
     differences = [rounds['contribmatch']['seconds'] - rounds['github']['seconds'] for rounds in paired
                    if all(record['outcome'] == 'selected' for record in rounds.values())]
+    paired_outcomes = {key: 0 for key in ('both_selected', 'contribmatch_only', 'github_only', 'neither_selected')}
+    for rounds in paired:
+        selected = {tool for tool in TOOLS if rounds[tool]['outcome'] == 'selected'}
+        key = ('both_selected' if len(selected) == 2 else 'neither_selected' if not selected
+               else next(iter(selected)) + '_only')
+        paired_outcomes[key] += 1
     return {
         'participants': len(participants),
         'participants_with_both_rounds_recorded': len(paired),
         'participants_who_selected_with_both_tools': len(differences),
+        'paired_selection_outcomes': paired_outcomes,
         'median_paired_seconds_contribmatch_minus_github': median(differences) if differences else None,
         'tools': results,
     }

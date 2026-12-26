@@ -115,6 +115,15 @@ Fill time, issue URL and first action for selections. Set `attempted` to
 field for friction in any round. Leave selection and follow-up fields blank
 for an unsuccessful round.
 
+Use an HTTPS `github.com/owner/repository/issues/number` URL. The summary rejects
+other links and repeated selections of the same issue by one participant,
+including case differences and comment/query suffixes. It checks the URL form
+offline; it does not verify that the issue exists, is public, is open, or that
+the proposed action is feasible. Confirm those separately while observing the
+session. If a participant reused an issue, correct a transcription error or
+repeat that round with a different issue before including it in the comparison.
+Keep the original notes; do not substitute a fabricated issue or action.
+
 ```powershell
 .\.venv\Scripts\python.exe scripts/summarize_workshop.py data/workshop-pilot/rounds.csv
 ```
@@ -123,3 +132,18 @@ Report selection counts and missing rounds alongside timing. Each tool's median
 uses its successful rounds. The paired time difference uses only students who
 selected an issue with both tools and reports how many qualified. A negative
 difference means ContribMatch took fewer seconds in that paired sample.
+
+The report includes selection rates with recorded-round denominators, missing
+round counts, outcomes by tool order, paired selection outcomes (both tools,
+only one tool, or neither), and counts of rounds with a recorded blocker.
+An unrecorded round is missing data, not a failed selection. A tool with no
+recorded rounds has a null selection rate; an observed round with no selection
+has a zero rate. Blocker text and participant codes are omitted from the JSON.
+A blank blocker field means none was recorded, not proof that no friction
+occurred. Keep the input CSV private.
+
+Inspect the order breakdown before interpreting timing: familiarity from the
+first round can affect the second, and students work on different issues of
+potentially different difficulty. Selection speed and a named action do not
+establish relevance or task completion. This small pilot remains descriptive
+and separate from independent blind ranking judgments.
