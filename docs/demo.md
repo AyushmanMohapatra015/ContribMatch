@@ -5,6 +5,24 @@ PowerShell from the project directory, replace the source path if your
 expanded corpus uses a different filename. Choose a fresh destination if the
 demo copy already exists.
 
+Before starting a demo that must resume saved progress after restarting the
+server, configure a persistent `SESSION_SECRET` in your ignored `.env` file.
+Generate a value once with the following command, then save it as
+`SESSION_SECRET=<generated value>` in `.env`. Keep that same value and database
+for subsequent starts. Treat the value as a secret.
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Without a configured key, each app start generates a new key and rejects old
+session cookies. Saving the database alone does not restore session access.
+Keep the same browser cookie too; anonymous progress has no account recovery.
+The session expires after seven idle days or thirty days in total. See
+[session behavior](sessions.md). Use a persistent mounted database, a stable
+key, and HTTPS cookie settings for a hosted demo as described in
+[deployment](deployment.md).
+
 ```powershell
 .\.venv\Scripts\python.exe scripts/backup_database.py --source data/corpus-v2.db --destination data/demo-v2.db
 if ($LASTEXITCODE -ne 0) { throw 'Unable to create demo database' }
@@ -43,6 +61,9 @@ persistence across requests and resets its temporary progress afterward.
 Live execution needs GitHub access and may fail when quota or status checks
 are unavailable. The offline rehearsal tests exercise real application routes
 with synthetic GitHub responses.
+
+See the [December 26 live verification record](workflow-verification.md) for the
+observed API result and its limits.
 
 If GitHub returns an empty or rate-limited response, record the failure and run
 the local search demo below. A passing rehearsal verifies the API workflow at that
