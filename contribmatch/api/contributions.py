@@ -1,6 +1,6 @@
 """Private contribution progress and on-demand GitHub status."""
 import asyncio
-from contextlib import closing
+from contextlib import AsyncExitStack, closing
 from datetime import UTC, datetime
 import math
 import re
@@ -75,6 +75,7 @@ class ShortlistExport(BaseModel):
     include_github_status: bool = False
     include_next_steps: bool = False
     include_submission_links: bool = False
+    include_submission_status: bool = False
 
 
 class GitHubStatus(BaseModel):
@@ -99,6 +100,7 @@ class ShortlistStatus(BaseModel):
     contribution: Contribution
     github: GitHubStatus | None = None
     error: Literal['timeout', 'rate_limited', 'github_unavailable', 'no_submission'] | None = None
+    retry_after_seconds: int | None = None
 
 
 def _owned_contribution(path, owner, entry_id):
@@ -141,20 +143,30 @@ async def _read_github_status(client: GitHubClient, entry: Contribution) -> GitH
     return GitHubStatus(kind=kind, state=state, url=entry.url, checked_at=datetime.now(UTC))
 
 
-async def _shortlist_status(entries: list[Contribution], *, target: Literal['saved', 'submission'] = 'saved') -> list[ShortlistStatus]:
+async def _shortlist_status(
+    entries: list[Contribution], *, target: Literal['saved', 'submission'] = 'saved',
+    client: GitHubClient | None = None, deadline: float | None = None,
+) -> list[ShortlistStatus]:
     results = {entry.id: ShortlistStatus(contribution=entry, error='no_submission')
                for entry in entries if target == 'submission' and entry.submission_url is None}
     pending_error = 'timeout'
+    retry_after = None
+    deadline = deadline if deadline is not None else asyncio.get_running_loop().time() + GITHUB_STATUS_TIMEOUT
     try:
-        async with asyncio.timeout(GITHUB_STATUS_TIMEOUT), GitHubClient(token='', max_retries=0, max_wait=0) as client:
+        async with asyncio.timeout_at(deadline), AsyncExitStack() as stack:
+            if client is None:
+                client = await stack.enter_async_context(GitHubClient(token='', max_retries=0, max_wait=0))
             for entry in entries:
                 if entry.id in results:
                     continue
+                if asyncio.get_running_loop().time() >= deadline:
+                    break
                 linked = entry.model_copy(update={'url': entry.submission_url}) if target == 'submission' else entry
                 try:
                     github = await _read_github_status(client, linked)
-                except GitHubRateLimitError:
+                except GitHubRateLimitError as exc:
                     pending_error = 'rate_limited'
+                    retry_after = max(1, math.ceil(exc.retry_after))
                     break
                 except GitHubError:
                     results[entry.id] = ShortlistStatus(contribution=entry, error='github_unavailable')
@@ -162,17 +174,23 @@ async def _shortlist_status(entries: list[Contribution], *, target: Literal['sav
                     results[entry.id] = ShortlistStatus(contribution=entry, github=github)
     except TimeoutError:
         pass
-    return [results.get(entry.id) or ShortlistStatus(contribution=entry, error=pending_error) for entry in entries]
+    return [results.get(entry.id) or ShortlistStatus(
+        contribution=entry, error=pending_error, retry_after_seconds=retry_after,
+    ) for entry in entries]
 
 
-async def _shortlist_evidence(entries: list[Contribution]) -> dict[str, str]:
+async def _shortlist_evidence(
+    entries: list[Contribution], *, target: Literal['saved', 'submission'] = 'saved',
+    client: GitHubClient | None = None, deadline: float | None = None,
+) -> dict[str, str]:
     messages = {
         'timeout': 'GitHub status was not checked within the export time limit.',
         'rate_limited': 'GitHub status was not verified due to rate limiting.',
         'github_unavailable': 'GitHub status could not be verified.',
+        'no_submission': 'No linked PR was supplied.',
     }
     evidence = {}
-    for result in await _shortlist_status(entries):
+    for result in await _shortlist_status(entries, target=target, client=client, deadline=deadline):
         if result.github is None:
             evidence[result.contribution.id] = messages[result.error]
             continue
@@ -219,17 +237,33 @@ async def export_shortlist(request: Request, payload: ShortlistExport) -> str:
     selected = await run_in_threadpool(_selected_contributions, request, payload.entry_ids)
 
     evidence = {}
+    submission_evidence = {}
     lines = ['My contribution shortlist', 'Progress is self-reported.']
+    lookup_count = (len(selected) if payload.include_github_status else 0)
+    if payload.include_submission_status:
+        lookup_count += sum(entry.submission_url is not None for entry in selected)
+    if lookup_count > MAX_VERIFIED_EXPORT_ENTRIES:
+        raise HTTPException(422, f'Select at most {MAX_VERIFIED_EXPORT_ENTRIES} GitHub links to verify across saved items and linked PRs.')
+    if payload.include_github_status or payload.include_submission_status:
+        deadline = asyncio.get_running_loop().time() + GITHUB_STATUS_TIMEOUT
+        async with GitHubClient(token='', max_retries=0, max_wait=0) as client:
+            if payload.include_github_status:
+                evidence = await _shortlist_evidence(selected, client=client, deadline=deadline)
+            if payload.include_submission_status:
+                submission_evidence = await _shortlist_evidence(
+                    selected, target='submission', client=client, deadline=deadline,
+                )
     if payload.include_github_status:
-        if len(selected) > MAX_VERIFIED_EXPORT_ENTRIES:
-            raise HTTPException(422, f'Select at most {MAX_VERIFIED_EXPORT_ENTRIES} entries to include GitHub status.')
-        evidence = await _shortlist_evidence(selected)
         lines.append('GitHub status describes the linked item.')
+    if payload.include_submission_status:
+        lines.append('Linked PR associations are self-reported. PR status comes from GitHub when verified.')
     lines.append('')
     for entry in selected:
         lines.append(f'- {STATUS_LABELS[entry.status]} | {entry.url}')
-        if payload.include_submission_links and entry.submission_url:
+        if (payload.include_submission_links or payload.include_submission_status) and entry.submission_url:
             lines.append(f'  Linked PR (self-reported) | {entry.submission_url}')
+        if payload.include_submission_status:
+            lines.append(f'  Linked PR status | {submission_evidence[entry.id]}')
         if payload.include_next_steps and entry.next_step:
             lines.append('  Next step (self-reported)')
             lines.extend('    ' + line for line in entry.next_step.splitlines())

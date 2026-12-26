@@ -110,6 +110,18 @@ The association is supplied by the student. GitHub verification establishes the
 PR's current state. Review the issue and PR to establish whether the work
 addresses the issue. Schema version 8 preserves existing notes and progress.
 
+Set `include_submission_status: true` on the mentor export to include each
+linked PR URL and its freshly checked GitHub state. Entries without a linked PR
+say so. Failed checks retain the shortlist and explain the missing verification.
+This option includes linked PR URLs automatically. Saved-item verification
+remains controlled by `include_github_status`; its evidence describes the
+original saved URL. An export allows at most five GitHub lookups across both
+options. Both groups share one client and one eight-second verification
+deadline. A rate limit observed while checking saved links also applies to
+linked PR checks. Batch status results include `retry_after_seconds` when
+GitHub supplies a rate-limit delay. Linking and exporting a PR preserve
+self-reported progress.
+
 **Local search** works against the downloaded snapshot. “Find my matches”,
 workshop collections and assistant analysis use this index. Choose a local mode
 to keep search terms on the server or to search while GitHub is unavailable.
