@@ -60,7 +60,8 @@ For a topic, the optional `language` filter narrows the search. For a language
 target, any `language` filter must match. This option is available through the API.
 
 The live start endpoints (`GET /api/v1/search/{issue_id}/start` and
-`GET /api/v1/search/global/start`) include a sourced `brief`. Testing and
+`GET /api/v1/search/global/start`) include a sourced `brief`. If an open issue's
+conversation is locked, the brief suggests choosing another issue. Testing and
 documentation issues can receive a suggested first step, a setup reference,
 and a verified root directory when available. The check also looks for open
 [GitHub issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies?apiVersion=2022-11-28#list-dependencies-an-issue-is-blocked-by)

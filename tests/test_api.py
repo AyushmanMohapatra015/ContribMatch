@@ -158,7 +158,7 @@ class APITests(unittest.TestCase):
 
     def test_start_brief_uses_verified_repo_paths_and_defers_when_evidence_is_missing(self):
         base = '/repos/owner/repo'
-        issue = {'id': 20, 'state': 'open', 'assignees': [], 'title': 'Add tests for empty input'}
+        issue = {'id': 20, 'state': 'open', 'locked': False, 'assignees': [], 'title': 'Add tests for empty input'}
         paths = []
         timeline_ok = True
         context_ok = True
@@ -193,6 +193,20 @@ class APITests(unittest.TestCase):
             self.assertIn(path, indexed['first_step']['sources'])
 
             global_url = '/api/v1/search/global/start?repo=owner/repo&number=1&github_id=20'
+            issue['locked'] = True
+            for url in ('/api/v1/search/1/start', global_url):
+                paths.clear()
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()['state'], 'open')
+                locked = response.json()['brief']
+                self.assertEqual(locked['availability'], 'discussion_locked')
+                self.assertIn('locked on GitHub', locked['first_step']['instruction'])
+                self.assertEqual(locked['first_step']['sources'], ['https://github.com/owner/repo/issues/1'])
+                self.assertIsNone(locked['starting_point'])
+                self.assertNotIn(base, paths)
+
+            issue['locked'] = False
             context_ok = False
             issue['title'] = 'Fix incorrect example'
             issue['labels'] = [{'name': 'type: documentation'}]
