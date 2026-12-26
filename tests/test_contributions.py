@@ -1,4 +1,6 @@
 from contextlib import closing
+import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,6 +10,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from contribmatch.config import Settings
+from contribmatch.api.contributions import GitHubStatus, _shortlist_status
 from contribmatch.database import SCHEMA_VERSION, connect
 from contribmatch.main import create_app
 from contribmatch.services.github_client import GitHubClient, GitHubError, GitHubRateLimitError
@@ -19,6 +22,124 @@ PULL_URL = 'https://github.com/another-org/another-repo/pull/43'
 
 
 class ContributionTests(unittest.TestCase):
+    def test_export_shares_deadline_and_preserves_completed_evidence(self):
+        reads = []
+
+        async def read(client, entry):
+            reads.append(entry.url)
+            if len(reads) == 1:
+                return GitHubStatus(kind='issue', state='open', url=entry.url,
+                                    checked_at=datetime.now(timezone.utc))
+            await asyncio.sleep(1)
+            self.fail('The shared export deadline did not cancel the slow request.')
+
+        with TestClient(create_app(self.settings)) as client:
+            first = self.save(client)
+            second = self.save(client, 'https://github.com/example/repo/issues/9')
+            client.put(f"{PATH}/{first['id']}/submission", json={'submission_url': PULL_URL})
+            with patch('contribmatch.api.contributions.GITHUB_STATUS_TIMEOUT', .05), patch(
+                'contribmatch.api.contributions.GitHubClient'
+            ) as github, patch('contribmatch.api.contributions._read_github_status', side_effect=read), patch(
+                'contribmatch.api.contributions._shortlist_status', wraps=_shortlist_status,
+            ) as status:
+                result = client.post(f'{PATH}/export', json={
+                    'entry_ids': [first['id'], second['id']], 'include_github_status': True,
+                    'include_submission_status': True,
+                })
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertIn('GitHub reports open', result.text)
+            self.assertIn('Linked PR status | GitHub status was not checked within the export time limit.', result.text)
+            self.assertEqual(reads[:2], [ISSUE_URL, second['url']])
+            self.assertEqual(status.await_count, 2)
+            self.assertEqual(status.await_args_list[0].kwargs['deadline'],
+                             status.await_args_list[1].kwargs['deadline'])
+            self.assertEqual(github.call_count, 1)
+
+    def test_export_reuses_github_rate_limit_across_issue_and_pr_checks(self):
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            return httpx.Response(429, headers={'Retry-After': '15'})
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with TestClient(create_app(self.settings)) as client:
+            entry = self.save(client)
+            client.put(f"{PATH}/{entry['id']}/submission", json={'submission_url': PULL_URL})
+            with patch('contribmatch.api.contributions.GitHubClient', side_effect=github_client):
+                result = client.post(f'{PATH}/export', json={
+                    'entry_ids': [entry['id']], 'include_github_status': True,
+                    'include_submission_status': True,
+                })
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(result.text.count('due to rate limiting'), 2)
+
+    def test_export_verifies_linked_pr_and_keeps_issue_evidence_distinct(self):
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            if request.url.path.endswith('/issues/42'):
+                return httpx.Response(200, json={'number': 42, 'html_url': ISSUE_URL, 'state': 'open'})
+            self.assertEqual(request.url.path, '/repos/another-org/another-repo/pulls/43')
+            return httpx.Response(200, json={'number': 43, 'html_url': PULL_URL, 'state': 'closed', 'merged': True})
+
+        def github_client(**options):
+            return GitHubClient(transport=httpx.MockTransport(respond), **options)
+
+        with TestClient(create_app(self.settings)) as client:
+            issue = self.save(client, status='submitted')
+            client.put(f"{PATH}/{issue['id']}/submission", json={'submission_url': PULL_URL})
+            unlinked = self.save(client, 'https://github.com/example/repo/issues/9')
+            payload = {'entry_ids': [issue['id'], unlinked['id'], issue['id']],
+                       'include_submission_status': True}
+            with patch('contribmatch.api.contributions.GitHubClient', side_effect=github_client):
+                result = client.post(f'{PATH}/export', json=payload)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertIn(f'Linked PR (self-reported) | {PULL_URL}', result.text)
+                self.assertIn('Linked PR status | GitHub reports merged (checked at ', result.text)
+                self.assertIn('Linked PR status | No linked PR was supplied.', result.text)
+                self.assertEqual(requests, ['/repos/another-org/another-repo/pulls/43'])
+                requests.clear()
+                payload.update(entry_ids=[issue['id']], include_github_status=True)
+                result = client.post(f'{PATH}/export', json=payload)
+                self.assertIn('  GitHub reports open (checked at ', result.text)
+                self.assertIn('Linked PR status | GitHub reports merged', result.text)
+                self.assertEqual(len(requests), 2)
+            with patch('contribmatch.api.contributions.MAX_VERIFIED_EXPORT_ENTRIES', 1), patch(
+                'contribmatch.api.contributions.GitHubClient'
+            ) as github:
+                self.assertEqual(client.post(f'{PATH}/export', json=payload).status_code, 422)
+                github.assert_not_called()
+
+    def test_export_preserves_shortlist_when_linked_pr_verification_fails(self):
+        with TestClient(create_app(self.settings)) as client:
+            issue = self.save(client)
+            client.put(f"{PATH}/{issue['id']}/submission", json={'submission_url': PULL_URL})
+            payload = {'entry_ids': [issue['id']], 'include_submission_status': True}
+            for failure, message in (
+                (GitHubRateLimitError(15), 'due to rate limiting'),
+                (TimeoutError(), 'within the export time limit'),
+                (GitHubError('Failed'), 'could not be verified'),
+            ):
+                with self.subTest(message=message), patch(
+                    'contribmatch.api.contributions._read_github_status',
+                    new=AsyncMock(side_effect=failure),
+                ):
+                    result = client.post(f'{PATH}/export', json=payload)
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertIn(ISSUE_URL, result.text)
+                    self.assertIn(PULL_URL, result.text)
+                    self.assertIn(message, result.text)
+                    self.assertNotIn('GitHub reports merged', result.text)
+            client.cookies.clear()
+            with patch('contribmatch.api.contributions.GitHubClient') as github:
+                self.assertEqual(client.post(f'{PATH}/export', json=payload).status_code, 404)
+                github.assert_not_called()
+
     def test_linked_submission_persists_and_can_be_verified_without_changing_progress(self):
         def respond(request):
             self.assertEqual(request.url.path, '/repos/another-org/another-repo/pulls/43')
@@ -113,6 +234,8 @@ class ContributionTests(unittest.TestCase):
                     self.assertIsNone(rows[0]['error'])
                     self.assertEqual(rows[1]['error'], 'github_unavailable')
                     self.assertEqual([row['error'] for row in rows[2:]], [expected, expected])
+                    self.assertEqual([row['retry_after_seconds'] for row in rows[2:]],
+                                     [15, 15] if expected == 'rate_limited' else [None, None])
                     self.assertIsNone(rows[3]['github'])
                     self.assertEqual(read.await_count, 3)
             self.assertEqual(client.get(PATH).json()[::-1], entries)

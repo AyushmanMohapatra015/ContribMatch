@@ -23,13 +23,26 @@ counts. Open `http://127.0.0.1:8012/` manually.
 
 In a second PowerShell window, run the rehearsal while the local app is serving.
 It uses live GitHub results and a fresh anonymous session. It reports the first
-issue's current availability and citations, checks that the issue can be saved
-and exported with its live GitHub status, and resets its session before exiting.
+issue's current availability and citations, saves the suggested next step,
+and checks that the plan persists on a later request. It checks batch GitHub
+status and verifies the mentor export includes the plan and live issue status.
+Its fresh session is reset on success and on failures after a session is created.
 The agent stays disabled.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/rehearse_workshop.py --port 8012 --query documentation --language Python
 ```
+
+To exercise linked submissions too, supply a public PR with
+`--submission-url https://github.com/AyushmanMohapatra015/ContribMatch/pull/95`.
+The rehearsal links it to its temporary saved entry, checks the PR through the
+batch API, and verifies its timestamped status appears in the mentor export.
+Use this as a synthetic association for demonstrating the workflow. A real
+student should supply the PR for their own contribution. The rehearsal validates
+persistence across requests and resets its temporary progress afterward.
+Live execution needs GitHub access and may fail when quota or status checks
+are unavailable. The offline rehearsal tests exercise real application routes
+with synthetic GitHub responses.
 
 If GitHub returns an empty or rate-limited response, record the failure and run
 the local search demo below. A passing rehearsal verifies the API workflow at that
