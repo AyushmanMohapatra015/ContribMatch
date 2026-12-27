@@ -9,6 +9,7 @@ from pydantic import Field, SecretStr, model_validator
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
     database_path: Path = Path('data/contribmatch.db')
+    embedding_prepare_on_startup: bool = False
     agent_enabled: bool = False
     llm_provider: str = 'gemini'
     llm_model: str | None = None

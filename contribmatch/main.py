@@ -7,6 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from threading import Lock
 from importlib.resources import files
+from itertools import islice
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -18,10 +19,30 @@ from contribmatch.agent.budget import BudgetLedger
 from contribmatch.agent.tools import AgentTools
 from contribmatch.config import Settings
 from contribmatch.database import connect, initialize
-from contribmatch.services.embeddings import EmbeddingService
+from contribmatch.services.embeddings import EmbeddingService, normalize
 from contribmatch.services.github_cache import GitHubReadCache
 from contribmatch.services.github_client import GitHubSearchCooldown
 from contribmatch.sessions import SessionStore, RateLimiter, session_boundary
+
+_EMBEDDING_PREPARE_TEXT = 'contribmatch startup readiness check'
+_EMBEDDING_PREPARE_FAILURE = 'Embedding model startup preparation failed'
+
+
+class EmbeddingStartupPreparationError(RuntimeError):
+    """Raised with a fixed safe message when opt-in startup model preparation fails."""
+
+
+def _prepare_embedding_model(encoder) -> None:
+    try:
+        vectors = encoder.encode([_EMBEDDING_PREPARE_TEXT])
+        if isinstance(vectors, (str, bytes, bytearray)):
+            raise ValueError('Encoder returned invalid vector collection')
+        rows = list(islice(iter(vectors), 2))
+        if len(rows) != 1:
+            raise ValueError('Encoder returned unexpected vector count')
+        normalize(rows[0])
+    except Exception:
+        raise EmbeddingStartupPreparationError(_EMBEDDING_PREPARE_FAILURE) from None
 
 
 def create_app(settings: Settings | None = None, *, encoder=None, model_factory=None) -> FastAPI:
@@ -50,6 +71,13 @@ def create_app(settings: Settings | None = None, *, encoder=None, model_factory=
         app.state.github_search_cooldown = GitHubSearchCooldown()
         app.state.repository_health_cache = GitHubReadCache(ttl=900)
         try:
+            if config.embedding_prepare_on_startup:
+                try:
+                    await asyncio.to_thread(_prepare_embedding_model, app.state.encoder)
+                except EmbeddingStartupPreparationError:
+                    raise
+                except Exception:
+                    raise EmbeddingStartupPreparationError(_EMBEDDING_PREPARE_FAILURE) from None
             yield
         finally:
             await asyncio.gather(app.state.candidate_cache.close(), app.state.repository_health_cache.close())
