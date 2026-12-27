@@ -25,13 +25,23 @@ class EmbeddingService:
     def __init__(self):
         self._model = None
 
+    def _resolve_model_class(self):
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError:
+            raise RuntimeError('Install ContribMatch[embeddings] first') from None
+        return SentenceTransformer
+
+    def _construct_model(self, model_class):
+        return model_class(MODEL, device='cpu', local_files_only=True)
+
+    def _load_model(self):
+        model_class = self._resolve_model_class()
+        return self._construct_model(model_class)
+
     def encode(self, texts):
         if self._model is None:
-            try:
-                from sentence_transformers import SentenceTransformer
-            except ImportError:
-                raise RuntimeError('Install ContribMatch[embeddings] first') from None
-            self._model = SentenceTransformer(MODEL, device='cpu', local_files_only=True)
+            self._model = self._load_model()
         return [normalize(row) for row in self._model.encode(
             texts, batch_size=32, normalize_embeddings=True, show_progress_bar=False)]
 

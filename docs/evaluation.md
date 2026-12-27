@@ -368,3 +368,114 @@ stages explicitly in `unavailable_stages`, and never fabricates historical seman
 health, or diversity replay. Rank movement, overlap, language counts, and stage
 deltas are structural diagnostics only; they do not prove relevance gains or
 beginner success without independent human judgments.
+
+## Bounded first-use vs. repeat global-endpoint latency measurement
+
+To diagnose where time is spent on `GET /api/v1/recommend/{profile_id}/global`
+without modifying production timing headers, caches, or ranking behavior, use
+the opt-in `contribmatch.eval.measure_global_latency` CLI. It keeps one
+temporary SQLite database, one fresh `EmbeddingService` instance, one
+`create_app` / `TestClient` lifespan, and one synthetic global-only profile
+(`Python Rust pytest`, beginner) alive across a `first_use` request and `0..2`
+same-app `repeat` requests (default `2`, at most 3 serial requests total).
+
+Recorded-input mode (offline, outbound HTTP blocked, real local CPU model):
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.measure_global_latency `
+  --capture data\evaluation-v1\live-review\capture.json `
+  --output data\evaluation-v1\live-review\latency-recorded.json `
+  --warm-requests 2
+```
+
+Opt-in live mode (explicit `--live` required; never runs with no arguments):
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.measure_global_latency `
+  --live `
+  --output data\evaluation-v1\live-review\latency-live.json `
+  --warm-requests 2
+```
+
+The harness writes a bounded, finite JSON report (`schema_version: 1`,
+`kind: global_latency_measurement`) exclusively to a new file path inside an
+existing parent directory (refusing existing files, symlinks, or input aliases).
+Each request records raw monotonic spans with parent/child nesting and inclusive
+vs. exclusive accounting:
+
+- **Lazy model load vs. inference vs. encode overhead**: an evaluation-only
+  `EmbeddingService` subclass separates `_load_model()` (lazy dependency import
+  plus local `SentenceTransformer` construction) from native `model.encode(...)`
+  inference and remaining normalization/wrapper overhead.
+- **Discovery and repository-health cache activity**: counts actual
+  `public_candidates` and `repository_health.observe` loader invocations alongside
+  `GitHubReadCache.get` resolutions (`loader_ran`, `cached_value_reused`,
+  `shared_inflight_load`, `served_without_loader`) without recording raw cache
+  keys. Concurrent health loader spans are aggregated by interval union
+  (`wall_union_ms`) rather than summed as serial wall time.
+- **Unattributed residual**: computed as `endpoint_total_ms` minus the union of
+  contained top-level spans (`candidate_cache_get`, `rank_public`,
+  `repository_health`, `diversity`), explicitly reflecting in-process
+  `TestClient`/ASGI dispatch, middleware, profile DB read, threadpool/lock wait,
+  and response serialization.
+
+Methodological boundaries:
+
+- Measurements use in-process `TestClient` (not internet, browser, or ASGI-server
+  latency) and exclude Python interpreter startup and module imports prior to
+  harness invocation.
+- `first_use` means a fresh in-process model object and empty process-local
+  caches, not a cold OS disk/page cache.
+- In `--capture` mode, `repository_health.observe` replays captured
+  `repository_health` snapshots (or `None` when absent) and is labeled
+  `recorded_stub_not_remote_github`; it does not measure remote GitHub health
+  latency.
+- Failed, HTTP error, partial-discovery (`incomplete: true`), or heuristic
+  fallback requests stop remaining repeats immediately, omit the comparison
+  summary, and exit nonzero after writing a safe diagnostic report.
+- Up to 3 serial requests cannot support p95/p99, SLA, statistical significance,
+  or relevance/usefulness claims, and first-use vs. repeat deltas may combine
+  model loading and cache reuse effects.
+
+### Separating lazy dependency import from local model construction
+
+Inside `model_load`, the default production-backed encoder records two nested
+child spans without changing runtime behavior:
+
+- `model_dependency_import`: times the lazy
+  `from sentence_transformers import SentenceTransformer` statement, including
+  transitive Python imports and attribute resolution.
+- `model_construction`: times `SentenceTransformer(MODEL, device='cpu', local_files_only=True)`,
+  including all work performed inside the constructor (not solely file I/O).
+
+Report schema version 1 preserves combined `model_load` and adds a top-level
+`model_load_attribution` support summary, per-request attribution, and flat
+`first_use_model_*` / `repeat_model_*` comparison timing fields. Existing stage
+summaries keep their count and union/exclusive duration fields; consult the
+per-request attribution status to distinguish unavailable timings from zero:
+
+- `status`: `measured` when the default encoder loaded the model and both child
+  spans succeeded; `not_loaded_this_request` on same-app repeats where the
+  already-loaded model was reused (zero load operations, distinct from
+  unsupported); `partial_failure` if import or construction failed; or
+  `unavailable` (with `unavailable_reason: opaque_model_factory` or
+  `external_encoder` and `null` substage timings) when an injected factory or
+  external encoder prevents substage attribution.
+- `load_overhead_ms`: remaining `model_load` exclusive duration
+  (`model_load - union(child spans)`), avoiding double counting.
+- `runtime_metadata.sentence_transformers_imported_before_benchmark` and
+  `sentence_transformers_module_state_before_benchmark` (`not_loaded`,
+  `preloaded`, or `blocked_none_entry`): inspected via `sys.modules` without
+  importing or unloading modules. This is process-cache context only, not proof
+  that all transitive imports or construction caches were cold.
+
+Run recorded-input attribution in a fresh Python process (for a fresh Python
+import context, not a cold OS disk/page cache) with `--warm-requests 2` and a
+new output filename:
+
+```powershell
+.\.venv\Scripts\python.exe -m contribmatch.eval.measure_global_latency `
+  --capture data\evaluation-v1\global-live-audit-20261226T212710981Z\capture.json `
+  --output data\evaluation-v1\global-live-audit-20261226T212710981Z\latency-attribution-v1.json `
+  --warm-requests 2
+```
