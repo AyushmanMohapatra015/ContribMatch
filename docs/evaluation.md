@@ -479,3 +479,39 @@ new output filename:
   --output data\evaluation-v1\global-live-audit-20261226T212710981Z\latency-attribution-v1.json `
   --warm-requests 2
 ```
+
+## Opt-in startup embedding preparation (`EMBEDDING_PREPARE_ON_STARTUP`)
+
+By default, `Settings.embedding_prepare_on_startup` is `False` and `EmbeddingService`
+loads its local CPU `sentence-transformers/all-MiniLM-L6-v2` model lazily on the first
+semantic encode call.
+
+When `EMBEDDING_PREPARE_ON_STARTUP=true` is set, the FastAPI lifespan awaits one
+startup preparation pass on `app.state.encoder` inside `asyncio.to_thread(...)`
+before yielding to serve ASGI traffic:
+
+- **Same encoder instance, local-only CPU loading:** preparation calls
+  `app.state.encoder.encode(...)` once with a fixed internal non-user string and
+  validates exactly one finite nonzero 384-dimensional vector via existing normalization
+  (without retaining the text or vector, touching the database, or calling GitHub).
+  Subsequent request encodings reuse the already-loaded model on `app.state.encoder`.
+- **Startup shifting, not speedup:** preparing on startup moves dependency import,
+  local model construction, and one tiny inference from the first semantic request
+  into application startup. It does not reduce total compute or prove deployment
+  performance.
+- **Fail-closed startup and cleanup:** if preparation fails (missing optional
+  dependency, local-cache load error, or invalid vector output), startup fails with
+  a fixed safe error (`EmbeddingStartupPreparationError`) and suppressed exception
+  chaining after closing both `GitHubReadCache` instances.
+- **Health and multi-worker notes:** `/api/v1/health` is unchanged (not reachable
+  until lifespan yields, and reports actual `_model` presence rather than a separate
+  readiness flag). Each ASGI worker process prepares its own model instance,
+  increasing per-worker startup time and RAM; deployment startup probe budgets must
+  account for this.
+- **Benchmarking boundary:** `contribmatch.eval.measure_global_latency` does not
+  enable `embedding_prepare_on_startup`; its recorded command measures lazy first-use
+  vs. repeat behavior and should not be cited as a startup-prepared benchmark.
+- **Cancellation:** cancelling lifespan startup closes the caches and prevents
+  serving requests, but cannot stop an already-running model-loading thread.
+  That thread may finish after lifespan cancellation; interpreter shutdown can
+  wait for it. There is no enforced loading timeout or thread-kill mechanism.
